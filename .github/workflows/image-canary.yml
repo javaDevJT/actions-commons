@@ -11,6 +11,9 @@ on:
 permissions:
   contents: read
 
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: 'false'
+
 jobs:
   source:
     if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
@@ -20,7 +23,7 @@ jobs:
       runner_label: ${{ vars.COMMONS_RUNNER_LABEL }}
       scanner_profile: gitleaks
   candidate:
-    needs: [source]
+    needs: [source, verify-target]
     uses: ./.github/workflows/build-scan-oci.yml
     with:
       source_sha: ${{ github.sha }}
@@ -31,6 +34,35 @@ jobs:
       dockerfile: tests/fixtures/container/Dockerfile
       image: ghcr.io/javadevjt/actions-commons-fixture
       platforms: linux/amd64,linux/arm64
+  verify-target:
+    name: BuildKit positive verification target
+    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    needs: [source]
+    runs-on: ${{ vars.COMMONS_IMAGE_RUNNER_LABEL }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact caller source commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up BuildKit
+        uses: ./actions/setup-private-buildkit
+        with:
+          profile: ${{ vars.COMMONS_BUILDKIT_PROFILE }}
+      - name: Build the positive verification target without registry writes
+        uses: ./actions/buildkit-check-target
+        with:
+          source_root: ${{ github.workspace }}
+          source_sha: ${{ github.sha }}
+          caller_sha: ${{ github.sha }}
+          context: tests/fixtures/container
+          dockerfile: tests/fixtures/container/Dockerfile
+          target: verify
+          platforms: linux/amd64
   verify:
     name: Verify offline candidate
     needs: [candidate]
