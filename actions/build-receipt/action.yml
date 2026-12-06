@@ -1,0 +1,25 @@
+name: Emit verified publisher evidence
+description: Emit the Quarterback digest marker after a caller's successful verified publication.
+inputs:
+  source-sha:
+    description: Source SHA verified by the caller.
+    required: true
+  digest:
+    description: Digest from the successful publication of this exact candidate.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Emit portable build receipt marker
+      shell: bash
+      env:
+        SOURCE_SHA: ${{ inputs.source-sha }}
+        IMAGE_DIGEST: ${{ inputs.digest }}
+      run: |
+        set -euo pipefail
+        [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+        [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+        [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+        [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+        printf 'QB_BUILD_RECEIPT_V1 source_sha=%s run_id=%s run_attempt=%s digest=%s\n' \
+          "$SOURCE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$IMAGE_DIGEST"

@@ -1,2 +1,34 @@
 # actions-commons
-Reusable GitHub Actions workflows and CI tooling
+
+Reusable GitHub Actions workflows and step actions for building, testing, scanning, and publishing software. A caller owns its triggers, repository trust policy, runner labels, job and artifact identities, and release authority. Commons supplies reusable mechanics.
+
+## Choose an integration
+
+Use a `workflow_call` job at `javaDevJT/actions-commons/.github/workflows/<workflow>.yml@main` for a compatible standalone check. Use a step action at `javaDevJT/actions-commons/actions/<action>@main` when the caller needs to keep its existing job name, permissions, or execution context. Some repositories require pinned actions. Follow the caller's existing policy.
+
+Compose the source and toolchain checks your project needs, then make candidate production depend on all required checks. Separate runners or container test targets can be used for application-specific browser, database, and integration checks. A read-only caller can finish after building and scanning an offline candidate.
+
+## Release candidate contract
+
+1. Use the appropriate build/scan workflow to produce a GitHub Actions artifact. Require successful named test and scan jobs for the intended source before candidate construction, and keep the caller's event and actor conditions.
+2. In an eligible publish job, download the successful producer's exact artifact ID into a component directory. Use a common root for a multi-image release. Always bind the download to the expected source workflow run and attempt.
+3. Pass the complete expected release set to `verify-candidate` or `publish-verified-image`. Each entry gives a component, fully qualified GHCR package name, expected runtime platforms, and, for publication, explicit release aliases. Example entry:
+
+```json
+{
+  "component": "api",
+  "image": "ghcr.io/example/example-api",
+  "platforms": ["linux/amd64"],
+  "aliases": ["main"]
+}
+```
+
+Schema v1 binds the repository ID, source SHA, workflow run, attempt, component, repository-owned image, exact platforms, and the successful Grype report checksum. An offline candidate supplies `candidate.tar` and its checksum. A registry candidate supplies a scanned immutable digest. Each component uses `evidence.json` and `grype.json`. The publisher checks the complete release set before staging or writing aliases. It checks the branch head and verifies the staged and promoted registry subjects. Release alias writes are individual registry operations. Preserve the write journal for reconciliation if a later write fails.
+
+The publisher needs Python and Skopeo on the caller's runner. Supply a named GitHub read token and a package-write credential for the GHCR destination. Set the permissions at the caller job. For a `workflow_run` publisher, provide the configured upstream workflow ID and keep the source checks in the caller.
+
+Use `build-receipt` only after successful verified publication to emit the digest marker expected by compatible receipt readers. Callers decide which events can submit or sign receipts and retain their exact required job and step identities.
+
+## Develop and verify
+
+Run `python3 -m unittest discover -s tests/contracts -v` and `actionlint` from the repository root. Select pinned third-party action commits. Exercise a compatible caller with the candidate revision before merging changes that affect its workflows.

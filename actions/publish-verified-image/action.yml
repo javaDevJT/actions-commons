@@ -1,0 +1,42 @@
+name: Publish verified GHCR image aliases
+description: Validate a complete release set, stage every scanned subject and publish only its digest.
+inputs:
+  candidate-root:
+    description: Directory containing one subdirectory per downloaded candidate artifact.
+    required: true
+  release-set:
+    description: JSON list of expected components, GHCR images, platforms and explicit aliases.
+    required: true
+  source-sha:
+    description: Exact default-branch caller commit verified by the required checks.
+    required: true
+  github-token:
+    description: Named GitHub token with read access to the caller's default-branch ref.
+    required: true
+  registry-token:
+    description: Explicit credential with write access to these GHCR packages.
+    required: true
+  source-workflow-id:
+    description: Required upstream workflow ID for an authorized workflow_run publisher.
+    required: false
+    default: ''
+outputs:
+  release:
+    description: Verified component, image, aliases and exact registry digest for each component.
+    value: ${{ steps.publish.outputs.release }}
+  journal:
+    description: Attempted and verified writes for reconciliation after a partial failure.
+    value: ${{ steps.publish.outputs.journal }}
+runs:
+  using: composite
+  steps:
+    - id: publish
+      shell: bash
+      env:
+        COMMONS_CANDIDATE_ROOT: ${{ inputs.candidate-root }}
+        COMMONS_RELEASE_SET: ${{ inputs.release-set }}
+        COMMONS_SOURCE_SHA: ${{ inputs.source-sha }}
+        COMMONS_GITHUB_TOKEN: ${{ inputs.github-token }}
+        COMMONS_REGISTRY_TOKEN: ${{ inputs.registry-token }}
+        COMMONS_SOURCE_WORKFLOW_ID: ${{ inputs.source-workflow-id }}
+      run: python3 "$GITHUB_ACTION_PATH/../verify-candidate/verified_image.py" publish

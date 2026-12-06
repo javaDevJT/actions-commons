@@ -1,0 +1,26 @@
+name: Verify image release evidence
+description: Verify every required, same-attempt image candidate before releasing any aliases.
+inputs:
+  candidate-root:
+    description: Directory containing one subdirectory per downloaded candidate artifact.
+    required: true
+  release-set:
+    description: JSON list of expected components, GHCR images, platforms and optional aliases.
+    required: true
+  source-sha:
+    description: Exact caller commit verified by the required checks.
+    required: true
+outputs:
+  release:
+    description: JSON list of the validated image and component names.
+    value: ${{ steps.verify.outputs.release }}
+runs:
+  using: composite
+  steps:
+    - id: verify
+      shell: bash
+      env:
+        COMMONS_CANDIDATE_ROOT: ${{ inputs.candidate-root }}
+        COMMONS_RELEASE_SET: ${{ inputs.release-set }}
+        COMMONS_SOURCE_SHA: ${{ inputs.source-sha }}
+      run: python3 "$GITHUB_ACTION_PATH/verified_image.py" verify
