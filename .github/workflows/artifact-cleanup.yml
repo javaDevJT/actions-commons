@@ -1,4 +1,4 @@
-name: Shared bounded artifact cleanup
+name: Observe bounded artifact cleanup
 
 on:
   workflow_call:
@@ -15,11 +15,6 @@ on:
         description: Exact completed attempt of target_run_id.
         required: true
         type: string
-      mode:
-        description: observe (default) or delete. Delete requires actions:write from the caller.
-        required: false
-        default: observe
-        type: string
       selection:
         description: Fixed selection profile. Currently only temporary-diagnostics-v1 is supported.
         required: true
@@ -35,56 +30,7 @@ on:
         type: number
 
 jobs:
-  validate:
-    runs-on: ${{ inputs.runner_label }}
-    permissions: {}
-    steps:
-      - name: Validate selection and exact run scope
-        shell: bash
-        env:
-          RUN_ID: ${{ inputs.target_run_id }}
-          RUN_ATTEMPT: ${{ inputs.target_run_attempt }}
-          CLEANUP_MODE: ${{ inputs.mode }}
-          CLEANUP_SELECTION: ${{ inputs.selection }}
-          CLEANUP_REASON: ${{ inputs.reason }}
-          AGE_DAYS: ${{ inputs.minimum_age_days }}
-          RUNNER_LABEL: ${{ inputs.runner_label }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os
-          import re
-          import sys
-
-          values = {
-              "run ID": os.environ.get("RUN_ID", ""),
-              "run attempt": os.environ.get("RUN_ATTEMPT", ""),
-          }
-          runner_label = os.environ.get("RUNNER_LABEL", "")
-          if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", runner_label) or runner_label == "self-hosted":
-              print("::error::runner_label must select one specific private runner label")
-              sys.exit(1)
-          for label, value in values.items():
-              if not re.fullmatch(r"[1-9][0-9]{0,19}", value):
-                  print(f"::error::{label} must be a positive decimal integer")
-                  sys.exit(1)
-          if os.environ.get("CLEANUP_MODE") not in {"observe", "delete"}:
-              print("::error::mode must be observe or delete")
-              sys.exit(1)
-          if os.environ.get("CLEANUP_SELECTION") != "temporary-diagnostics-v1":
-              print("::error::unsupported cleanup selection")
-              sys.exit(1)
-          if not re.fullmatch(r"(?:[1-9]|[1-8][0-9]|90)", os.environ.get("AGE_DAYS", "")):
-              print("::error::minimum_age_days must be an integer from 1 through 90")
-              sys.exit(1)
-          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.,:;()/\\-]{2,159}", os.environ.get("CLEANUP_REASON", "")):
-              print("::error::reason must be 3 to 160 safe printable characters")
-              sys.exit(1)
-          PY
-
-  observe:
-    needs: validate
-    if: ${{ inputs.mode == 'observe' }}
+  cleanup:
     runs-on: ${{ inputs.runner_label }}
     timeout-minutes: 10
     permissions:
@@ -106,34 +52,6 @@ jobs:
           target_run_id: ${{ inputs.target_run_id }}
           target_run_attempt: ${{ inputs.target_run_attempt }}
           mode: observe
-          selection: ${{ inputs.selection }}
-          reason: ${{ inputs.reason }}
-          minimum_age_days: ${{ inputs.minimum_age_days }}
-
-  delete:
-    needs: validate
-    if: ${{ inputs.mode == 'delete' }}
-    runs-on: ${{ inputs.runner_label }}
-    timeout-minutes: 10
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Check out helpers at the resolved commons workflow SHA
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          persist-credentials: false
-          path: actions-commons
-
-      - name: Delete only eligible artifacts from the exact run and attempt
-        uses: ./actions-commons/actions/artifact-cleanup
-        with:
-          github_token: ${{ github.token }}
-          target_run_id: ${{ inputs.target_run_id }}
-          target_run_attempt: ${{ inputs.target_run_attempt }}
-          mode: delete
           selection: ${{ inputs.selection }}
           reason: ${{ inputs.reason }}
           minimum_age_days: ${{ inputs.minimum_age_days }}

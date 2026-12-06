@@ -36,6 +36,34 @@ class WorkflowFileTests(unittest.TestCase):
                     self.assertIn("required: true", label.group(1))
                     self.assertNotIn("default:", label.group(1))
 
+    def test_remote_buildkit_uses_the_private_runner_tls_mount(self):
+        action = (ROOT / "actions" / "setup-private-buildkit" / "action.yml").read_text()
+        remote = action.split("- name: Connect to the fixed private BuildKit endpoint over TLS", 1)[1]
+        remote = remote.split("\n    - name:", 1)[0]
+        for setting in (
+            "if: ${{ inputs.profile == 'remote-tls' }}",
+            "cache-binary: false",
+            "driver: remote",
+            "endpoint: tcp://buildkit:1234",
+            "cacert=/run/buildkit/tls/ca.pem",
+            "cert=/run/buildkit/tls/client.pem",
+            "key=/run/buildkit/tls/client.key",
+        ):
+            with self.subTest(setting=setting):
+                self.assertIn(setting, remote)
+
+    def test_semgrep_readonly_and_sarif_permissions_are_distinct(self):
+        workflows = ROOT / ".github" / "workflows"
+        readonly = (workflows / "audit-semgrep.yml").read_text()
+        upload = (workflows / "publish-semgrep-sarif.yml").read_text()
+        self.assertNotIn("security-events:", readonly)
+        self.assertNotIn("upload-sarif@", readonly)
+        self.assertIn("fail_on_findings: ${{ inputs.fail_on_findings }}", readonly)
+        self.assertIn("security-events: write", upload)
+        self.assertIn("github.actor != 'dependabot[bot]'", upload)
+        self.assertIn("github.event.pull_request.head.repo.id == github.event.repository.id", upload)
+        self.assertIn("sha: ${{ github.sha }}", upload)
+
 
 if __name__ == "__main__":
     unittest.main()

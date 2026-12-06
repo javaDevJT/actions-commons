@@ -3,6 +3,14 @@ on:
   push:
     branches: [main, 'implementation/**', 'ci/**']
   workflow_dispatch:
+    inputs:
+      cleanup_run_id:
+        description: Optional completed Commons run to exercise read-only artifact cleanup.
+        type: string
+      cleanup_run_attempt:
+        description: Attempt of cleanup_run_id.
+        type: string
+        default: '1'
 
 permissions:
   contents: read
@@ -38,3 +46,18 @@ jobs:
           # actionlint 1.7.12 predates these two GitHub job context properties.
           "$RUNNER_TEMP/actionlint" \
             -ignore 'property "workflow_(repository|sha)" is not defined in object type \{check_run_id:'
+
+  observe-cleanup:
+    if: >-
+      github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner &&
+      github.event_name == 'workflow_dispatch' && inputs.cleanup_run_id != ''
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/artifact-cleanup.yml
+    with:
+      runner_label: ${{ vars.COMMONS_RUNNER_LABEL }}
+      target_run_id: ${{ inputs.cleanup_run_id }}
+      target_run_attempt: ${{ inputs.cleanup_run_attempt }}
+      selection: temporary-diagnostics-v1
+      reason: Read-only Commons fixture inventory

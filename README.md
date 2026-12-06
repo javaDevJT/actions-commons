@@ -10,6 +10,10 @@ Pass a trusted caller-owned `runner_label` to each reusable workflow. The workfl
 
 Compose the source and toolchain checks your project needs, then make candidate production depend on all required checks. Separate runners or container test targets can be used for application-specific browser, database, and integration checks. A read-only caller can finish after building and scanning an offline candidate.
 
+Use `scan-source.yml` for a Gitleaks gate and `audit-semgrep.yml` for a read-only Semgrep audit, including Dependabot runs. Set `fail_on_findings` when Semgrep findings must block candidate production. Call `publish-semgrep-sarif.yml` from an authorized job with `security-events: write` to submit an audit to GitHub Code Scanning. It accepts same-repository pull requests to the default branch and trusted default-branch events. Both paths remove their local scanner and report files after use.
+
+Use `artifact-cleanup.yml` with `actions: read` to observe eligible artifacts from a completed run and attempt. An authorized cleanup job may call `delete-temporary-artifacts.yml` with `actions: write`. Both use the same bounded selection and preserve candidate, security and receipt evidence.
+
 ## Release candidate contract
 
 1. Use the appropriate build/scan workflow to produce a GitHub Actions artifact. Require successful named test and scan jobs for the intended source before candidate construction, and keep the caller's event and actor conditions.
