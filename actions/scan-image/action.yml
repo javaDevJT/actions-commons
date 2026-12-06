@@ -62,13 +62,13 @@ runs:
         fi
 
         IFS=',' read -r -a platform_list <<< "$PLATFORMS"
-        if ((${#platform_list[@]} == 0)); then
-          echo "::error::At least one platform is required."
+        if ((${#platform_list[@]} == 0 || ${#platform_list[@]} > 8)); then
+          echo "::error::At least one platform and no more than eight are required."
           exit 1
         fi
         declare -A seen_platforms=()
         for platform in "${platform_list[@]}"; do
-          if [[ ! "$platform" =~ ^linux/[a-z0-9_]+(/[a-z0-9_.-]+)?$ ]]; then
+          if [[ ! "$platform" =~ ^linux/[a-z0-9]+(/v[1-9][0-9]*)?$ ]]; then
             echo "::error::Unsupported platform syntax: $platform"
             exit 1
           fi
@@ -88,7 +88,7 @@ runs:
             source_ref="oci-archive:$ARCHIVE"
             ;;
           registry)
-            if [[ ! "$IMAGE" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9._/-]*$ ||
+            if [[ ! "$IMAGE" =~ ^ghcr\.io/[a-z0-9-]+/[a-z0-9]+([._-]+[a-z0-9]+)*$ ||
                   ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
               echo "::error::Registry scans require a canonical GHCR image and immutable sha256 digest."
               exit 1
@@ -109,6 +109,8 @@ runs:
         esac
 
         overall_status=0
+        failed_platform=
+        failed_status=0
         report_files=()
         report_statuses=()
         index=0
@@ -125,12 +127,24 @@ runs:
           if [[ ! -s "$raw_report" ]]; then
             echo "::error::Grype did not produce a report for $platform."
             scan_status=1
-          fi
-          if ((scan_status != 0)); then
-            overall_status=1
+          elif (( $(stat -c '%s' "$raw_report") > 4194304 )); then
+            echo "::error::Grype report for $platform exceeded the 4 MiB per-platform limit."
+            rm -f -- "$raw_report"
+            scan_status=1
           fi
           report_files+=("$raw_report")
           report_statuses+=("$scan_status")
+          index=$((index + 1))
+          if ((scan_status != 0)); then
+            overall_status=1
+            failed_platform=$platform
+            failed_status=$scan_status
+            break
+          fi
+        done
+        while ((${#report_files[@]} < ${#platform_list[@]})); do
+          report_files+=("$REPORT_DIRECTORY/not-scanned-$index.json")
+          report_statuses+=(not-run)
           index=$((index + 1))
         done
 
@@ -171,6 +185,8 @@ runs:
         PY
 
         if ((overall_status != 0)); then
+          printf 'failed_platform=%s\nexit_status=%s\n' "$failed_platform" "$failed_status" \
+            > "$REPORT_DIRECTORY/scan-failure.txt"
           echo "::error::At least one declared platform failed Grype's pinned High-severity gate or produced no report."
           exit 1
         fi

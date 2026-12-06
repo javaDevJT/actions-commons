@@ -49,9 +49,9 @@ runs:
           cacert=/run/buildkit/tls/ca.pem
           cert=/run/buildkit/tls/client.pem
           key=/run/buildkit/tls/client.key
-    - name: Set up a local Docker canary builder
+    - name: Set up a local canary builder with OCI export support
       if: ${{ inputs.profile == 'local' }}
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       with:
         cache-binary: false
-        driver: docker
+        driver: docker-container

@@ -162,13 +162,38 @@ jobs:
           candidate_directory: ${{ steps.prepare.outputs.candidate_directory }}
           digest: ${{ steps.build.outputs.digest }}
           grype_report: ${{ steps.scan.outputs.report_file }}
-      - name: Retain the candidate and scan evidence
+      - name: Record bounded build failure metadata
+        if: ${{ failure() && steps.prepare.outputs.candidate_directory != '' && steps.build.outcome == 'failure' }}
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          printf 'kind=build-failed\nsource_sha=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$SOURCE_SHA" "$RUN_ID" "$RUN_ATTEMPT" \
+            > "${{ steps.prepare.outputs.candidate_directory }}/build-failure.txt"
+      - name: Retain the verified candidate and scan evidence
         id: upload
-        if: ${{ always() && !cancelled() && steps.prepare.outputs.candidate_directory != '' }}
+        if: ${{ success() && steps.record.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.prepare.outputs.artifact_name }}
           path: ${{ steps.prepare.outputs.candidate_directory }}/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
+          compression-level: 0
+      - name: Retain bounded diagnostics without candidate evidence
+        if: ${{ failure() && steps.prepare.outputs.candidate_directory != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.prepare.outputs.artifact_name }}-diagnostics
+          path: |
+            ${{ steps.prepare.outputs.candidate_directory }}/grype.json
+            ${{ steps.prepare.outputs.candidate_directory }}/grype-platform-*.json
+            ${{ steps.prepare.outputs.candidate_directory }}/scan-failure.txt
+            ${{ steps.prepare.outputs.candidate_directory }}/build-failure.txt
+          if-no-files-found: ignore
+          retention-days: 3
           compression-level: 0
