@@ -36,6 +36,11 @@ class WorkflowFileTests(unittest.TestCase):
                     self.assertIn("required: true", label.group(1))
                     self.assertNotIn("default:", label.group(1))
 
+    def test_composite_timeouts_are_owned_by_calling_jobs(self):
+        for path in (ROOT / "actions").glob("*/action.yml"):
+            with self.subTest(action=path.parent.name):
+                self.assertNotRegex(path.read_text(), r"(?m)^\s+timeout-minutes:")
+
     def test_remote_buildkit_uses_the_private_runner_tls_mount(self):
         action = (ROOT / "actions" / "setup-private-buildkit" / "action.yml").read_text()
         remote = action.split("- name: Connect to the fixed private BuildKit endpoint over TLS", 1)[1]
