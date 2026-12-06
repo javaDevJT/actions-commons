@@ -6,6 +6,8 @@ Reusable GitHub Actions workflows and step actions for building, testing, scanni
 
 Use a `workflow_call` job at `javaDevJT/actions-commons/.github/workflows/<workflow>.yml@main` for a compatible standalone check. Use a step action at `javaDevJT/actions-commons/actions/<action>@main` when the caller needs to keep its existing job name, permissions, or execution context. Some repositories require pinned actions. Follow the caller's existing policy.
 
+Pass a trusted caller-owned `runner_label` to each reusable workflow. The workflow has no runner default. A caller can define the label in its own repository Actions variables and pass that value after its event and actor gate. Commons' own checks read `COMMONS_RUNNER_LABEL`. Image canaries additionally read `COMMONS_IMAGE_RUNNER_LABEL` and `COMMONS_BUILDKIT_PROFILE`.
+
 Compose the source and toolchain checks your project needs, then make candidate production depend on all required checks. Separate runners or container test targets can be used for application-specific browser, database, and integration checks. A read-only caller can finish after building and scanning an offline candidate.
 
 ## Release candidate contract
@@ -31,4 +33,4 @@ Use `build-receipt` only after successful verified publication to emit the diges
 
 ## Develop and verify
 
-Run `python3 -m unittest discover -s tests/contracts -v` and `actionlint` from the repository root. Select pinned third-party action commits. Exercise a compatible caller with the candidate revision before merging changes that affect its workflows.
+Run `python3 -m unittest discover -s tests/contracts -v` and validate the workflow YAML with the `Contracts` job's actionlint command. GitHub documents the resolved `job.workflow_repository` and `job.workflow_sha` properties that the pinned linter predates. Select pinned third-party action commits and exercise a compatible caller with the candidate revision before merging changes that affect its workflows.

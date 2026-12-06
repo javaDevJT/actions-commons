@@ -1,0 +1,89 @@
+name: Verify Python
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: Exact caller commit SHA to test.
+        required: true
+        type: string
+      runner_label:
+        description: Required private runner label supplied by the caller.
+        required: true
+        type: string
+      python_version:
+        description: Python major.minor or major.minor.patch version.
+        required: true
+        type: string
+      dependency_profile:
+        description: One of none, pip-requirements, or uv-lock.
+        required: true
+        type: string
+      requirements_file:
+        description: Hash-locked pip requirements file.
+        required: false
+        default: requirements.txt
+        type: string
+      working_directory:
+        description: Project directory relative to the caller repository.
+        required: false
+        default: .
+        type: string
+      test_profile:
+        description: Fixed Python test profile; currently unittest.
+        required: false
+        default: unittest
+        type: string
+jobs:
+  verify:
+    name: Python validation
+    runs-on: ${{ inputs.runner_label }}
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - name: Validate source SHA and test profile
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          TEST_PROFILE: ${{ inputs.test_profile }}
+          DEPENDENCY_PROFILE: ${{ inputs.dependency_profile }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::source_sha must be a full 40-character commit SHA"
+            exit 1
+          fi
+          if [[ "$TEST_PROFILE" != unittest ]]; then
+            echo "::error::Unsupported test_profile"
+            exit 1
+          fi
+          case "$DEPENDENCY_PROFILE" in none|pip-requirements|uv-lock) ;; *) echo "::error::Unsupported dependency_profile"; exit 1 ;; esac
+
+      - name: Check out caller source at the requested SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out shared actions at the called workflow SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: actions-commons
+          persist-credentials: false
+
+      - name: Set up Python and dependencies
+        uses: ./actions-commons/actions/setup-python
+        with:
+          python_version: ${{ inputs.python_version }}
+          dependency_profile: ${{ inputs.dependency_profile }}
+          requirements_file: ${{ inputs.requirements_file }}
+          working_directory: source/${{ inputs.working_directory }}
+
+      - name: Run unittest discovery
+        shell: bash
+        working-directory: source/${{ inputs.working_directory }}
+        run: python -m unittest discover --verbose

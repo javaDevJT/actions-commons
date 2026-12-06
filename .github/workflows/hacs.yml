@@ -1,0 +1,52 @@
+name: Validate HACS integration
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: Exact caller commit SHA to validate.
+        required: true
+        type: string
+      runner_label:
+        description: Required private runner label supplied by the caller.
+        required: true
+        type: string
+      hacs_profile:
+        description: Supported HACS profile; currently integration.
+        required: false
+        default: integration
+        type: string
+jobs:
+  validate:
+    name: HACS validation
+    runs-on: ${{ inputs.runner_label }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - name: Validate source SHA and HACS profile
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          HACS_PROFILE: ${{ inputs.hacs_profile }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::source_sha must be a full 40-character commit SHA"
+            exit 1
+          fi
+          if [[ "$HACS_PROFILE" != integration ]]; then
+            echo "::error::Unsupported hacs_profile"
+            exit 1
+          fi
+
+      - name: Check out caller source at the requested SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+
+      - name: Validate HACS integration
+        uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
+        with:
+          category: ${{ inputs.hacs_profile }}

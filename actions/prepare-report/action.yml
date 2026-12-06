@@ -1,0 +1,44 @@
+name: Prepare bounded scan report
+description: Convert a Gitleaks JSON report into bounded, redacted JSON and SARIF evidence.
+inputs:
+  raw_report_path:
+    description: Temporary raw report from the scanner. It is never uploaded.
+    required: true
+  summary_path:
+    description: Absolute path under RUNNER_TEMP for the sanitized summary JSON.
+    required: true
+  sarif_path:
+    description: Absolute path under RUNNER_TEMP for the sanitized SARIF report.
+    required: true
+  source_sha:
+    description: Exact caller source commit SHA.
+    required: true
+  scanner_outcome:
+    description: Outcome of the scanner action, normally success or failure.
+    required: true
+outputs:
+  scan_status:
+    description: clean, findings, scanner-error, or invalid-report.
+    value: ${{ steps.prepare.outputs.scan_status }}
+  finding_count:
+    description: Number of findings in the validated scanner report.
+    value: ${{ steps.prepare.outputs.finding_count }}
+  summary_path:
+    description: Path to the sanitized JSON report.
+    value: ${{ steps.prepare.outputs.summary_path }}
+  sarif_path:
+    description: Path to the sanitized SARIF report.
+    value: ${{ steps.prepare.outputs.sarif_path }}
+runs:
+  using: composite
+  steps:
+    - id: prepare
+      name: Sanitize and bound scanner evidence
+      shell: bash
+      env:
+        RAW_REPORT_PATH: ${{ inputs.raw_report_path }}
+        SUMMARY_PATH: ${{ inputs.summary_path }}
+        SARIF_PATH: ${{ inputs.sarif_path }}
+        SOURCE_SHA: ${{ inputs.source_sha }}
+        SCANNER_OUTCOME: ${{ inputs.scanner_outcome }}
+      run: python3 "$GITHUB_ACTION_PATH/prepare_report.py"

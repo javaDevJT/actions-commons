@@ -1,0 +1,39 @@
+name: Set up a Maven JDK
+description: Configure Temurin Java and Maven caching for a Maven Wrapper project.
+inputs:
+  java_version:
+    description: Fixed Java major or major.minor version.
+    required: true
+  working_directory:
+    description: Maven project directory relative to the checked out repository.
+    required: false
+    default: .
+runs:
+  using: composite
+  steps:
+    - name: Validate Java version and Maven project
+      shell: bash
+      env:
+        JAVA_VERSION: ${{ inputs.java_version }}
+        WORKING_DIRECTORY: ${{ inputs.working_directory }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$JAVA_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+          echo "::error::java_version must be a fixed numeric version"
+          exit 1
+        fi
+        if [[ -z "$WORKING_DIRECTORY" || "$WORKING_DIRECTORY" == /* || "$WORKING_DIRECTORY" == -* || "$WORKING_DIRECTORY" == *$'\n'* || "$WORKING_DIRECTORY" == *$'\r'* || "$WORKING_DIRECTORY" == .. || "$WORKING_DIRECTORY" == ../* || "$WORKING_DIRECTORY" == */../* || "$WORKING_DIRECTORY" == */.. ]]; then
+          echo "::error::working_directory must be a repository-relative path without parent traversal"
+          exit 1
+        fi
+        if [[ ! -d "$WORKING_DIRECTORY" || ! -f "$WORKING_DIRECTORY/pom.xml" ]]; then
+          echo "::error::working_directory must contain a Maven pom.xml"
+          exit 1
+        fi
+
+    - name: Set up Temurin and Maven caches
+      uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java_version }}
+        cache: maven

@@ -1,0 +1,97 @@
+name: Verify Maven
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: Exact caller commit SHA to test.
+        required: true
+        type: string
+      runner_label:
+        description: Required private runner label supplied by the caller.
+        required: true
+        type: string
+      java_version:
+        description: Fixed Java major or major.minor version.
+        required: true
+        type: string
+      working_directory:
+        description: Maven project directory relative to the caller repository.
+        required: false
+        default: .
+        type: string
+      verification_profile:
+        description: Fixed Maven Wrapper verification profile; currently wrapper-verify.
+        required: false
+        default: wrapper-verify
+        type: string
+jobs:
+  verify:
+    name: Maven Wrapper validation
+    runs-on: ${{ inputs.runner_label }}
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - name: Validate source SHA and Maven Wrapper profile
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          JAVA_VERSION: ${{ inputs.java_version }}
+          WORKING_DIRECTORY: ${{ inputs.working_directory }}
+          VERIFICATION_PROFILE: ${{ inputs.verification_profile }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::source_sha must be a full 40-character commit SHA"
+            exit 1
+          fi
+          if [[ ! "$JAVA_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::java_version must be a fixed numeric version"
+            exit 1
+          fi
+          if [[ "$VERIFICATION_PROFILE" != wrapper-verify ]]; then
+            echo "::error::Unsupported verification_profile"
+            exit 1
+          fi
+          if [[ -z "$WORKING_DIRECTORY" || "$WORKING_DIRECTORY" == /* || "$WORKING_DIRECTORY" == -* || "$WORKING_DIRECTORY" == *$'\n'* || "$WORKING_DIRECTORY" == *$'\r'* || "$WORKING_DIRECTORY" == .. || "$WORKING_DIRECTORY" == ../* || "$WORKING_DIRECTORY" == */../* || "$WORKING_DIRECTORY" == */.. ]]; then
+            echo "::error::working_directory must be a repository-relative path without parent traversal"
+            exit 1
+          fi
+
+      - name: Check out caller source at the requested SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+
+      - name: Validate Maven Wrapper files after checkout
+        shell: bash
+        env:
+          WORKING_DIRECTORY: ${{ inputs.working_directory }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f "source/$WORKING_DIRECTORY/pom.xml" || ! -x "source/$WORKING_DIRECTORY/mvnw" || ! -f "source/$WORKING_DIRECTORY/.mvn/wrapper/maven-wrapper.properties" ]]; then
+            echo "::error::wrapper-verify requires pom.xml, executable mvnw, and Maven Wrapper properties"
+            exit 1
+          fi
+
+      - name: Check out shared actions at the called workflow SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: actions-commons
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: ./actions-commons/actions/setup-jdk
+        with:
+          java_version: ${{ inputs.java_version }}
+          working_directory: source/${{ inputs.working_directory }}
+
+      - name: Verify with Maven Wrapper
+        shell: bash
+        working-directory: source/${{ inputs.working_directory }}
+        run: ./mvnw -B -ntp verify

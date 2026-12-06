@@ -1,0 +1,121 @@
+name: Shared source secret scan
+
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: Full commit SHA from the calling repository to scan.
+        required: true
+        type: string
+      runner_label:
+        description: Trusted runner label selected in caller YAML before this workflow is called.
+        required: true
+        type: string
+      scanner_profile:
+        description: Supported shared scanner profile. Currently only gitleaks is available.
+        required: false
+        default: gitleaks
+        type: string
+
+jobs:
+  validate:
+    runs-on: ${{ inputs.runner_label }}
+    permissions: {}
+    steps:
+      - name: Validate fixed scan contract before selecting a runner
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          RUNNER_LABEL: ${{ inputs.runner_label }}
+          SCANNER_PROFILE: ${{ inputs.scanner_profile }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^([a-fA-F0-9]{40}|[a-fA-F0-9]{64})$ ]] || {
+            echo '::error::source_sha must be a full commit SHA'; exit 1;
+          }
+          [[ "$RUNNER_LABEL" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || {
+            echo '::error::runner_label must be one trusted runner label'; exit 1;
+          }
+          [[ "$SCANNER_PROFILE" == gitleaks ]] || {
+            echo '::error::unsupported scanner_profile'; exit 1;
+          }
+
+  scan:
+    needs: validate
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      scan_status: ${{ steps.report.outputs.scan_status }}
+      finding_count: ${{ steps.report.outputs.finding_count }}
+    steps:
+      - name: Check out exact caller source with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+
+      - name: Check out helpers at the resolved commons workflow SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          path: actions-commons
+
+      - id: gitleaks
+        name: Scan the full source history with checksum-pinned Gitleaks
+        continue-on-error: true
+        uses: ./actions-commons/actions/gitleaks
+        with:
+          source_path: source
+          report_path: ${{ runner.temp }}/gitleaks-raw.json
+
+      - id: report
+        name: Prepare bounded sanitized reports
+        if: always()
+        uses: ./actions-commons/actions/prepare-report
+        with:
+          raw_report_path: ${{ runner.temp }}/gitleaks-raw.json
+          summary_path: ${{ runner.temp }}/source-scan-summary.json
+          sarif_path: ${{ runner.temp }}/source-scan.sarif
+          source_sha: ${{ inputs.source_sha }}
+          scanner_outcome: ${{ steps.gitleaks.outcome }}
+
+      - name: Retain only sanitized scan reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: commons-source-scan-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/source-scan-summary.json
+            ${{ runner.temp }}/source-scan.sarif
+          if-no-files-found: warn
+          retention-days: 1
+          compression-level: 6
+
+      - name: Remove raw scanner output
+        if: always()
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/gitleaks-raw.json"
+
+      - name: Fail on scanner errors, malformed reports, or findings
+        if: always()
+        shell: bash
+        env:
+          SCANNER_OUTCOME: ${{ steps.gitleaks.outcome }}
+          SCAN_STATUS: ${{ steps.report.outputs.scan_status }}
+          FINDING_COUNT: ${{ steps.report.outputs.finding_count }}
+        run: |
+          set -euo pipefail
+          if [[ "$SCANNER_OUTCOME" != success ]]; then
+            echo '::error::source scanner failed'; exit 1
+          fi
+          if [[ "$SCAN_STATUS" != clean || ! "$FINDING_COUNT" =~ ^0$ ]]; then
+            echo "::error::source scan did not pass status=${SCAN_STATUS:-missing} findings=${FINDING_COUNT:-unknown}"
+            exit 1
+          fi

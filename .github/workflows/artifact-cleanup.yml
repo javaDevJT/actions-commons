@@ -1,0 +1,134 @@
+name: Shared bounded artifact cleanup
+
+on:
+  workflow_call:
+    inputs:
+      runner_label:
+        description: Trusted private runner label selected in caller YAML after its admission gate.
+        required: true
+        type: string
+      target_run_id:
+        description: Exact completed run ID in the calling repository.
+        required: true
+        type: string
+      target_run_attempt:
+        description: Exact completed attempt of target_run_id.
+        required: true
+        type: string
+      mode:
+        description: observe (default) or delete. Delete requires actions:write from the caller.
+        required: false
+        default: observe
+        type: string
+      selection:
+        description: Fixed selection profile. Currently only temporary-diagnostics-v1 is supported.
+        required: true
+        type: string
+      reason:
+        description: Short explicit reason recorded in bounded cleanup logs.
+        required: true
+        type: string
+      minimum_age_days:
+        description: Delete selected artifacts only after at least this many days; integer 1 through 90.
+        required: false
+        default: 7
+        type: number
+
+jobs:
+  validate:
+    runs-on: ${{ inputs.runner_label }}
+    permissions: {}
+    steps:
+      - name: Validate selection and exact run scope
+        shell: bash
+        env:
+          RUN_ID: ${{ inputs.target_run_id }}
+          RUN_ATTEMPT: ${{ inputs.target_run_attempt }}
+          CLEANUP_MODE: ${{ inputs.mode }}
+          CLEANUP_SELECTION: ${{ inputs.selection }}
+          CLEANUP_REASON: ${{ inputs.reason }}
+          AGE_DAYS: ${{ inputs.minimum_age_days }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          values = {
+              "run ID": os.environ.get("RUN_ID", ""),
+              "run attempt": os.environ.get("RUN_ATTEMPT", ""),
+          }
+          for label, value in values.items():
+              if not re.fullmatch(r"[1-9][0-9]{0,19}", value):
+                  print(f"::error::{label} must be a positive decimal integer")
+                  sys.exit(1)
+          if os.environ.get("CLEANUP_MODE") not in {"observe", "delete"}:
+              print("::error::mode must be observe or delete")
+              sys.exit(1)
+          if os.environ.get("CLEANUP_SELECTION") != "temporary-diagnostics-v1":
+              print("::error::unsupported cleanup selection")
+              sys.exit(1)
+          if not re.fullmatch(r"(?:[1-9]|[1-8][0-9]|90)", os.environ.get("AGE_DAYS", "")):
+              print("::error::minimum_age_days must be an integer from 1 through 90")
+              sys.exit(1)
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.,:;()/\\-]{2,159}", os.environ.get("CLEANUP_REASON", "")):
+              print("::error::reason must be 3 to 160 safe printable characters")
+              sys.exit(1)
+          PY
+
+  observe:
+    needs: validate
+    if: ${{ inputs.mode == 'observe' }}
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out helpers at the resolved commons workflow SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          path: actions-commons
+
+      - name: Observe eligible artifacts without deleting
+        uses: ./actions-commons/actions/artifact-cleanup
+        with:
+          github_token: ${{ github.token }}
+          target_run_id: ${{ inputs.target_run_id }}
+          target_run_attempt: ${{ inputs.target_run_attempt }}
+          mode: observe
+          selection: ${{ inputs.selection }}
+          reason: ${{ inputs.reason }}
+          minimum_age_days: ${{ inputs.minimum_age_days }}
+
+  delete:
+    needs: validate
+    if: ${{ inputs.mode == 'delete' }}
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Check out helpers at the resolved commons workflow SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          path: actions-commons
+
+      - name: Delete only eligible artifacts from the exact run and attempt
+        uses: ./actions-commons/actions/artifact-cleanup
+        with:
+          github_token: ${{ github.token }}
+          target_run_id: ${{ inputs.target_run_id }}
+          target_run_attempt: ${{ inputs.target_run_attempt }}
+          mode: delete
+          selection: ${{ inputs.selection }}
+          reason: ${{ inputs.reason }}
+          minimum_age_days: ${{ inputs.minimum_age_days }}

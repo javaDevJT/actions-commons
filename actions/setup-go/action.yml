@@ -1,0 +1,31 @@
+name: Set up a Go module
+description: Configure Go from the module go.mod and cache its checksum-locked dependencies.
+inputs:
+  module_dir:
+    description: Go module directory relative to the checked out repository.
+    required: false
+    default: .
+runs:
+  using: composite
+  steps:
+    - name: Validate Go module paths
+      shell: bash
+      env:
+        MODULE_DIR: ${{ inputs.module_dir }}
+      run: |
+        set -euo pipefail
+        if [[ -z "$MODULE_DIR" || "$MODULE_DIR" == /* || "$MODULE_DIR" == -* || "$MODULE_DIR" == *$'\n'* || "$MODULE_DIR" == *$'\r'* || "$MODULE_DIR" == .. || "$MODULE_DIR" == ../* || "$MODULE_DIR" == */../* || "$MODULE_DIR" == */.. ]]; then
+          echo "::error::module_dir must be a repository-relative path without parent traversal"
+          exit 1
+        fi
+        if [[ ! -f "$MODULE_DIR/go.mod" || ! -f "$MODULE_DIR/go.sum" ]]; then
+          echo "::error::module_dir must contain go.mod and go.sum"
+          exit 1
+        fi
+
+    - name: Set up Go from go.mod
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ format('{0}/go.mod', inputs.module_dir) }}
+        cache: true
+        cache-dependency-path: ${{ format('{0}/go.sum', inputs.module_dir) }}
