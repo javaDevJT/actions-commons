@@ -13,6 +13,12 @@ inputs:
       website-snapshot. Repository policy files stay in the caller checkout.
     required: false
     default: all-history
+  enrollment_commit:
+    description: >-
+      Optional trusted starting commit for schedule or workflow_dispatch event-range scans.
+      The commit must exist in the checkout and be an ancestor of the scan head.
+    required: false
+    default: ""
   findings_gate:
     description: >-
       Use the Commons sanitized-report gate, or fail this scan step directly when
@@ -33,6 +39,7 @@ runs:
         SOURCE_PATH: ${{ inputs.source_path }}
         REPORT_PATH: ${{ inputs.report_path }}
         POLICY_PROFILE: ${{ inputs.policy_profile }}
+        ENROLLMENT_COMMIT: ${{ inputs.enrollment_commit }}
         FINDINGS_GATE: ${{ inputs.findings_gate }}
         EVENT_NAME: ${{ github.event_name }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
