@@ -11,7 +11,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 
@@ -199,6 +199,7 @@ def require_release_event(run, source_workflow_id=""):
     branch = repo.get("default_branch")
     require(isinstance(branch, str) and branch and os.environ["GITHUB_REF"] == f"refs/heads/{branch}",
             "Publication requires the caller's default branch")
+    evidence_run = run
     if event == "workflow_run":
         expected_id = checked(ID, source_workflow_id, "trusted upstream workflow ID")
         upstream = payload.get("workflow_run")
@@ -209,10 +210,15 @@ def require_release_event(run, source_workflow_id=""):
                 and str(upstream["head_repository"].get("id")) == run.repository_id
                 and str(upstream.get("workflow_id")) == expected_id,
                 "Upstream is not the configured successful default-branch push")
+        evidence_run = replace(
+            run,
+            run_id=checked(ID, str(upstream.get("id")), "upstream run ID"),
+            run_attempt=checked(ID, str(upstream.get("run_attempt")), "upstream run attempt"),
+        )
     else:
         require(os.environ["GITHUB_SHA"] == run.source_sha,
                 "Publish source differs from the caller's event SHA")
-    return branch
+    return branch, evidence_run
 
 
 def github_head(run, branch, token):
@@ -324,12 +330,14 @@ def main():
     args = parser.parse_args()
     publish = args.mode == "publish"
     run = Run.from_env(os.environ["COMMONS_SOURCE_SHA"])
+    evidence_run = run
+    if publish:
+        branch, evidence_run = require_release_event(run, os.environ.get("COMMONS_SOURCE_WORKFLOW_ID", ""))
     candidates = validate_release(Path(os.environ["COMMONS_CANDIDATE_ROOT"]),
-                                  json.loads(os.environ["COMMONS_RELEASE_SET"]), run,
+                                  json.loads(os.environ["COMMONS_RELEASE_SET"]), evidence_run,
                                   require_aliases=publish)
     payload = [{"component": item.component, "image": item.image} for item in candidates]
     if publish:
-        branch = require_release_event(run, os.environ.get("COMMONS_SOURCE_WORKFLOW_ID", ""))
         token = os.environ["COMMONS_GITHUB_TOKEN"]
         require(bool(token.strip()), "Missing GitHub ref lookup token")
         require(bool(os.environ["COMMONS_REGISTRY_TOKEN"].strip()), "Missing GHCR token")

@@ -194,12 +194,19 @@ class VerificationTests(unittest.TestCase):
             "repository": {"id": 7, "full_name": "Owner/source", "default_branch": "main"},
             "workflow_run": {"head_repository": {"id": 7}, "head_branch": "main",
                              "head_sha": "a" * 40, "conclusion": "success",
-                             "event": "push", "workflow_id": 99},
+                             "event": "push", "workflow_id": 99, "id": 10, "run_attempt": 3},
         }))
         settings = {"GITHUB_EVENT_NAME": "workflow_run", "GITHUB_REF": "refs/heads/main",
                     "GITHUB_EVENT_PATH": str(payload)}
         with patch.dict("os.environ", settings):
-            self.assertEqual(require_release_event(self.run_id, "99"), "main")
+            branch, evidence_run = require_release_event(self.run_id, "99")
+            self.assertEqual(branch, "main")
+            self.assertEqual((evidence_run.run_id, evidence_run.run_attempt), ("10", "3"))
+            with self.assertRaisesRegex(ContractError, "run_id"):
+                validate_release(self.root, self.spec, evidence_run)
+            for component in ("backend", "frontend"):
+                self.replace(component, run_id="10", run_attempt="3")
+            self.assertEqual(len(validate_release(self.root, self.spec, evidence_run)), 2)
             with self.assertRaisesRegex(ContractError, "configured successful"):
                 require_release_event(self.run_id, "100")
 
