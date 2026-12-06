@@ -16,6 +16,10 @@ Compose the source and toolchain checks your project needs, then make candidate 
 
 Use `scan-source.yml` for a Gitleaks gate and `audit-semgrep.yml` for a read-only Semgrep audit, including Dependabot runs. Set `fail_on_findings` when Semgrep findings must block candidate production. Call `publish-semgrep-sarif.yml` from an authorized job with `security-events: write` to submit an audit to GitHub Code Scanning. It accepts same-repository pull requests to the default branch and trusted default-branch events. Both paths remove their local scanner and report files after use.
 
+Call `actions/gitleaks` with `findings_gate: step` inside an existing required secrets check. Choose the policy profile that matches the caller's history, event range and trusted exclusions. The Bandit and govulncheck actions run the caller's pinned version using its existing language runtime.
+
+Use `actions/container-security` with `phase: scan` to preserve an existing Syft SBOM, required Grype gate and minimized security artifact in the caller job. Select the fixed tool bundle that matches the caller's evidence contract. The `prepare` and `publish` phases accept the caller's destination and previously scanned digest. The caller authorizes publication and controls when that phase can run.
+
 Use `artifact-cleanup.yml` with `actions: read` to observe eligible artifacts from a completed run and attempt. An authorized cleanup job may call `delete-temporary-artifacts.yml` with `actions: write`. Both use the same bounded selection and preserve candidate, security and receipt evidence.
 
 ## Release candidate contract

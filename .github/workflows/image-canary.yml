@@ -87,6 +87,15 @@ jobs:
           source-sha: ${{ github.sha }}
           candidate-root: ${{ runner.temp }}/candidates
           release-set: '[{"component":"fixture","image":"ghcr.io/javadevjt/actions-commons-fixture","platforms":["linux/amd64","linux/arm64"]}]'
+      - name: Exercise the Syft and Grype publication evidence profile
+        uses: ./actions/container-security
+        with:
+          phase: scan
+          profile: anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2
+          image: oci-archive:${{ runner.temp }}/candidates/fixture/candidate.tar
+          platforms: linux/amd64,linux/arm64
+          report-directory: ${{ runner.temp }}/legacy-container-security
+          artifact-name: fixture-${{ github.run_id }}-${{ github.run_attempt }}
   trivy-docker-archive:
     name: Build and scan Docker archive with Trivy
     needs: [source, verify-target]
