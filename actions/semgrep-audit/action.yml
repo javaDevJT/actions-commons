@@ -11,6 +11,9 @@ inputs:
     description: Use the shared Python setup. Set false when the caller already prepared its Python runtime.
     default: 'true'
 outputs:
+  version:
+    description: Version reported by the installed Semgrep executable.
+    value: ${{ steps.audit.outputs.version }}
   sarif_file:
     description: Path to the private temporary SARIF file. The caller removes its directory after use.
     value: ${{ steps.audit.outputs.sarif_file }}
@@ -51,6 +54,13 @@ runs:
         python3 -m venv "$report_directory/venv"
         "$report_directory/venv/bin/python" -m pip install \
           --disable-pip-version-check --no-cache-dir semgrep==1.179.0
+        version_output=$("$report_directory/venv/bin/semgrep" --version)
+        version=${version_output##* }
+        if [[ ! "$version" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo '::error::Semgrep returned an invalid version.'
+          exit 1
+        fi
+        printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
         cd -- "$SOURCE_PATH"
         "$report_directory/venv/bin/semgrep" scan --config p/security-audit --metrics=off \
           --sarif --output "$sarif_file" "${gate[@]}" .
