@@ -18,6 +18,9 @@ validate() {
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2|\
     anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized|\
     anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1) ;;
+    anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-caller-retention)
+      [[ "$SECURITY_PHASE" == scan ]] || error "Caller-retained reporting is supported only for scans"
+      ;;
     *) error "Unsupported fixed container-security profile" ;;
   esac
 
@@ -224,6 +227,9 @@ minimize() {
       ;;
     anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day)
       error "The full-report profile does not minimize reports"
+      ;;
+    anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-caller-retention)
+      error "The caller retains reports for this profile"
       ;;
     *)
       minimize_standard

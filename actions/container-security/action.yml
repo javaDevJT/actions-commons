@@ -15,6 +15,8 @@ inputs:
       preserves qualification gate markers and its one-day minimized report.
       The anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized
       profile retains available per-platform results under a fixed purpose.
+      The anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-caller-retention
+      profile provides the scan and leaves the existing report retention to the caller.
     required: true
   report-directory:
     description: Job-local directory for the complete SBOM, Grype reports, and scan gate records.
@@ -129,7 +131,7 @@ runs:
 
     - name: Minimize complete reports for retention
       id: minimize
-      if: ${{ always() && inputs.phase == 'scan' && inputs.profile != 'anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day' && inputs.profile != 'anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification' && inputs.profile != 'anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized' }}
+      if: ${{ always() && inputs.phase == 'scan' && inputs.profile != 'anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day' && inputs.profile != 'anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification' && inputs.profile != 'anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized' && inputs.profile != 'anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-caller-retention' }}
       shell: bash
       env:
         SECURITY_REPORT_DIRECTORY: ${{ inputs.report-directory }}
