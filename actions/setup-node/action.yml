@@ -20,7 +20,11 @@ inputs:
     required: false
     default: package-lock.json
   install_dependencies:
-    description: String boolean; false retains Node setup and lockfile cache but skips install and test profiles.
+    description: String boolean; false retains Node and package-manager setup plus selected cache behavior, but skips install and test profiles.
+    required: false
+    default: 'true'
+  cache_dependencies:
+    description: String boolean; false disables explicit and automatic package-manager caching.
     required: false
     default: 'true'
   test_profile:
@@ -39,6 +43,7 @@ runs:
         WORKING_DIRECTORY: ${{ inputs.working_directory }}
         LOCKFILE_PATH: ${{ inputs.lockfile_path }}
         INSTALL_DEPENDENCIES: ${{ inputs.install_dependencies }}
+        CACHE_DEPENDENCIES: ${{ inputs.cache_dependencies }}
         TEST_PROFILE: ${{ inputs.test_profile }}
       run: |
         set -euo pipefail
@@ -48,6 +53,7 @@ runs:
         fi
         case "$PACKAGE_MANAGER" in npm|pnpm) ;; *) echo "::error::Unsupported package_manager"; exit 1 ;; esac
         case "$INSTALL_DEPENDENCIES" in true|false) ;; *) echo "::error::install_dependencies must be the string true or false"; exit 1 ;; esac
+        case "$CACHE_DEPENDENCIES" in true|false) ;; *) echo "::error::cache_dependencies must be the string true or false"; exit 1 ;; esac
         if [[ "$PACKAGE_MANAGER" == "pnpm" && ! "$PACKAGE_MANAGER_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
           echo "::error::pnpm requires an exact package_manager_version"
           exit 1
@@ -85,11 +91,20 @@ runs:
         cache: false
 
     - name: Set up Node with lockfile cache
+      if: ${{ inputs.cache_dependencies == 'true' }}
       uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
         node-version: ${{ inputs.node_version }}
         cache: ${{ inputs.package_manager }}
         cache-dependency-path: ${{ format('{0}/{1}', inputs.working_directory, inputs.lockfile_path) }}
+        package-manager-cache: false
+
+    - name: Set up Node without package-manager caching
+      if: ${{ inputs.cache_dependencies == 'false' }}
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version: ${{ inputs.node_version }}
+        package-manager-cache: false
 
     - name: Install with npm ci
       if: ${{ inputs.package_manager == 'npm' && inputs.install_dependencies == 'true' }}

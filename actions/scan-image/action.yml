@@ -1,0 +1,177 @@
+name: Scan a candidate image with Grype
+description: Scan each declared OCI platform with the pinned Grype CLI and fail closed on tool errors or High/Critical findings.
+inputs:
+  transport:
+    description: Candidate transport, oci-archive or registry.
+    required: true
+  platforms:
+    description: Ordered comma-separated platform list; every platform is scanned explicitly.
+    required: true
+  archive:
+    description: OCI archive path for oci-archive transport.
+    required: false
+  image:
+    description: Canonical lowercase GHCR image path for registry transport.
+    required: false
+  digest:
+    description: Immutable registry manifest or index digest for registry transport.
+    required: false
+  registry_username:
+    description: Registry username used only for authenticated registry transport.
+    required: false
+  registry_password:
+    description: Registry token used only for authenticated registry transport.
+    required: false
+  report_directory:
+    description: Existing candidate output directory for grype.json and per-platform reports.
+    required: true
+outputs:
+  report_file:
+    description: Path to the combined JSON report covering every requested platform.
+    value: ${{ steps.scan.outputs.report_file }}
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned Grype CLI
+      id: grype
+      uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      with:
+        grype-version: v0.118.0
+        cache-db: false
+    - id: scan
+      shell: bash
+      env:
+        TRANSPORT: ${{ inputs.transport }}
+        PLATFORMS: ${{ inputs.platforms }}
+        ARCHIVE: ${{ inputs.archive }}
+        IMAGE: ${{ inputs.image }}
+        DIGEST: ${{ inputs.digest }}
+        REGISTRY_USERNAME: ${{ inputs.registry_username }}
+        REGISTRY_PASSWORD: ${{ inputs.registry_password }}
+        REPORT_DIRECTORY: ${{ inputs.report_directory }}
+        GRYPE_BIN: ${{ steps.grype.outputs.cmd }}
+      run: |
+        set -euo pipefail
+        if [[ ! -x "$GRYPE_BIN" ]]; then
+          echo "::error::The pinned Grype executable is unavailable."
+          exit 1
+        fi
+        if [[ ! -d "$REPORT_DIRECTORY" || -L "$REPORT_DIRECTORY" ]]; then
+          echo "::error::report_directory must already be a real directory."
+          exit 1
+        fi
+
+        IFS=',' read -r -a platform_list <<< "$PLATFORMS"
+        if ((${#platform_list[@]} == 0)); then
+          echo "::error::At least one platform is required."
+          exit 1
+        fi
+        declare -A seen_platforms=()
+        for platform in "${platform_list[@]}"; do
+          if [[ ! "$platform" =~ ^linux/[a-z0-9_]+(/[a-z0-9_.-]+)?$ ]]; then
+            echo "::error::Unsupported platform syntax: $platform"
+            exit 1
+          fi
+          if [[ -n "${seen_platforms[$platform]:-}" ]]; then
+            echo "::error::Duplicate platform: $platform"
+            exit 1
+          fi
+          seen_platforms["$platform"]=1
+        done
+
+        case "$TRANSPORT" in
+          oci-archive)
+            if [[ -z "$ARCHIVE" || ! -f "$ARCHIVE" || -L "$ARCHIVE" ]]; then
+              echo "::error::OCI archive is missing or is not a regular file."
+              exit 1
+            fi
+            source_ref="oci-archive:$ARCHIVE"
+            ;;
+          registry)
+            if [[ ! "$IMAGE" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9._/-]*$ ||
+                  ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              echo "::error::Registry scans require a canonical GHCR image and immutable sha256 digest."
+              exit 1
+            fi
+            source_ref="registry:$IMAGE@$DIGEST"
+            if [[ -z "$REGISTRY_USERNAME" || -z "$REGISTRY_PASSWORD" ]]; then
+              echo "::error::Registry transport requires a scoped registry username and token."
+              exit 1
+            fi
+            export GRYPE_REGISTRY_AUTH_AUTHORITY=ghcr.io
+            export GRYPE_REGISTRY_AUTH_USERNAME="$REGISTRY_USERNAME"
+            export GRYPE_REGISTRY_AUTH_PASSWORD="$REGISTRY_PASSWORD"
+            ;;
+          *)
+            echo "::error::Unsupported transport. Use oci-archive or registry."
+            exit 1
+            ;;
+        esac
+
+        overall_status=0
+        report_files=()
+        report_statuses=()
+        index=0
+        for platform in "${platform_list[@]}"; do
+          raw_report="$REPORT_DIRECTORY/grype-platform-$index.json"
+          rm -f -- "$raw_report"
+          set +e
+          "$GRYPE_BIN" --platform "$platform" "$source_ref" \
+            --fail-on high \
+            --output json \
+            --file "$raw_report"
+          scan_status=$?
+          set -e
+          if [[ ! -s "$raw_report" ]]; then
+            echo "::error::Grype did not produce a report for $platform."
+            scan_status=1
+          fi
+          if ((scan_status != 0)); then
+            overall_status=1
+          fi
+          report_files+=("$raw_report")
+          report_statuses+=("$scan_status")
+          index=$((index + 1))
+        done
+
+        python3 - "$REPORT_DIRECTORY/grype.json" "${platform_list[@]}" -- "${report_files[@]}" -- "${report_statuses[@]}" <<'PY'
+        import json
+        import pathlib
+        import sys
+
+        output = pathlib.Path(sys.argv[1])
+        args = sys.argv[2:]
+        first_separator = args.index("--")
+        platforms = args[:first_separator]
+        args = args[first_separator + 1:]
+        second_separator = args.index("--")
+        report_paths = args[:second_separator]
+        statuses = args[second_separator + 1:]
+        if not platforms or len(platforms) != len(report_paths) or len(platforms) != len(statuses):
+            raise SystemExit("platform, report, and status counts do not match")
+
+        reports = {}
+        for platform, report_path in zip(platforms, report_paths):
+            path = pathlib.Path(report_path)
+            try:
+                report = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(report, dict):
+                    report = None
+            except (OSError, json.JSONDecodeError):
+                report = None
+            reports[platform] = report
+
+        document = {"schema_version": 1, "reports": reports}
+        temporary = output.with_suffix(output.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(document, separators=(",", ":"), ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        temporary.replace(output)
+        PY
+
+        if ((overall_status != 0)); then
+          echo "::error::At least one declared platform failed Grype's pinned High-severity gate or produced no report."
+          exit 1
+        fi
+        printf 'report_file=%s\n' "$REPORT_DIRECTORY/grype.json" >> "$GITHUB_OUTPUT"

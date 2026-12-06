@@ -1,0 +1,174 @@
+name: Build and scan registry candidate
+
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: Exact caller commit to check out and build.
+        required: true
+        type: string
+      runner_label:
+        description: Trusted private runner label selected by the caller workflow.
+        required: true
+        type: string
+      image:
+        description: Canonical lowercase ghcr.io/owner/package path used for staging.
+        required: true
+        type: string
+      component:
+        description: Lowercase component slug for the artifact name and evidence.
+        required: false
+        default: image
+        type: string
+      dockerfile:
+        description: Dockerfile path relative to the caller checkout.
+        required: false
+        default: Dockerfile
+        type: string
+      context:
+        description: Build context path relative to the caller checkout.
+        required: false
+        default: .
+        type: string
+      target:
+        description: Optional Dockerfile target for the candidate image.
+        required: false
+        default: ""
+        type: string
+      platforms:
+        description: Ordered, comma-separated Linux platform set.
+        required: false
+        default: linux/amd64
+        type: string
+      buildkit_profile:
+        description: remote-tls uses the private runner's mounted BuildKit TLS files; local is an explicit private-runner canary.
+        required: false
+        default: remote-tls
+        type: string
+    outputs:
+      artifact_id:
+        description: Uploaded GitHub Actions artifact ID.
+        value: ${{ jobs.candidate.outputs.artifact_id }}
+      artifact_digest:
+        description: Uploaded GitHub Actions artifact digest.
+        value: ${{ jobs.candidate.outputs.artifact_digest }}
+      evidence_json:
+        description: Compact source-bound evidence emitted after every platform scan passes.
+        value: ${{ jobs.candidate.outputs.evidence_json }}
+      candidate_digest:
+        description: Immutable digest of the staged candidate image.
+        value: ${{ jobs.candidate.outputs.candidate_digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    name: Build and scan registry candidate
+    if: ${{ github.ref == 'refs/heads/main' && github.sha == inputs.source_sha && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+      evidence_json: ${{ steps.record.outputs.evidence_json }}
+      candidate_digest: ${{ steps.record.outputs.digest }}
+    steps:
+      - name: Check out the resolved commons workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: javaDevJT/actions-commons
+          ref: ${{ job.workflow_sha }}
+          path: commons
+          persist-credentials: false
+      - name: Check out the exact caller source commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+      - name: Validate source, paths, and candidate metadata
+        id: prepare
+        uses: ./commons/actions/build-candidate
+        with:
+          phase: prepare
+          transport: registry
+          source_root: ${{ github.workspace }}/source
+          source_sha: ${{ inputs.source_sha }}
+          caller_sha: ${{ github.sha }}
+          repository: ${{ github.repository }}
+          repository_id: ${{ github.repository_id }}
+          run_id: ${{ github.run_id }}
+          run_attempt: ${{ github.run_attempt }}
+          component: ${{ inputs.component }}
+          image: ${{ inputs.image }}
+          platforms: ${{ inputs.platforms }}
+          dockerfile: ${{ inputs.dockerfile }}
+          context: ${{ inputs.context }}
+          commons_sha: ${{ job.workflow_sha }}
+      - name: Set up Buildx
+        uses: ./commons/actions/setup-private-buildkit
+        with:
+          profile: ${{ inputs.buildkit_profile }}
+      - name: Log in to GHCR for candidate staging
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Stage the candidate and capture its immutable digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        timeout-minutes: 60
+        with:
+          context: ${{ steps.prepare.outputs.context }}
+          file: ${{ steps.prepare.outputs.dockerfile }}
+          target: ${{ inputs.target }}
+          platforms: ${{ steps.prepare.outputs.platforms }}
+          tags: ${{ steps.prepare.outputs.image }}:${{ steps.prepare.outputs.staging_tag }}
+          push: true
+      - name: Scan every platform of the immutable staged digest
+        id: scan
+        uses: ./commons/actions/scan-image
+        with:
+          transport: registry
+          platforms: ${{ steps.prepare.outputs.platforms }}
+          image: ${{ steps.prepare.outputs.image }}
+          digest: ${{ steps.build.outputs.digest }}
+          registry_username: ${{ github.actor }}
+          registry_password: ${{ github.token }}
+          report_directory: ${{ steps.prepare.outputs.candidate_directory }}
+      - name: Record evidence after the platform scans pass
+        id: record
+        uses: ./commons/actions/build-candidate
+        with:
+          phase: record
+          transport: registry
+          source_root: ${{ github.workspace }}/source
+          source_sha: ${{ inputs.source_sha }}
+          caller_sha: ${{ github.sha }}
+          repository: ${{ github.repository }}
+          repository_id: ${{ github.repository_id }}
+          run_id: ${{ github.run_id }}
+          run_attempt: ${{ github.run_attempt }}
+          component: ${{ inputs.component }}
+          image: ${{ inputs.image }}
+          platforms: ${{ steps.prepare.outputs.platforms }}
+          commons_sha: ${{ job.workflow_sha }}
+          candidate_directory: ${{ steps.prepare.outputs.candidate_directory }}
+          digest: ${{ steps.build.outputs.digest }}
+          grype_report: ${{ steps.scan.outputs.report_file }}
+      - name: Retain the candidate and scan evidence
+        id: upload
+        if: ${{ always() && !cancelled() && steps.prepare.outputs.candidate_directory != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.prepare.outputs.artifact_name }}
+          path: ${{ steps.prepare.outputs.candidate_directory }}/
+          if-no-files-found: warn
+          retention-days: 14
+          compression-level: 0

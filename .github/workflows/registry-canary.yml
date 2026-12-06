@@ -1,0 +1,105 @@
+name: Staging registry canary
+on:
+  workflow_dispatch:
+    inputs:
+      transport:
+        description: Candidate transport to exercise in the fixture package
+        type: choice
+        options:
+          - oci-archive
+          - registry
+        required: true
+        default: oci-archive
+
+permissions:
+  contents: read
+
+concurrency:
+  group: actions-commons-fixture
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: >-
+      github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner &&
+      github.ref == 'refs/heads/main' && inputs.transport == 'oci-archive'
+    uses: ./.github/workflows/build-scan-oci.yml
+    with:
+      source_sha: ${{ github.sha }}
+      runner_label: ${{ vars.COMMONS_IMAGE_RUNNER_LABEL }}
+      buildkit_profile: ${{ vars.COMMONS_BUILDKIT_PROFILE }}
+      component: fixture
+      context: tests/fixtures/container
+      dockerfile: tests/fixtures/container/Dockerfile
+      image: ghcr.io/javadevjt/actions-commons-fixture
+      platforms: linux/amd64
+  registry:
+    if: >-
+      github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner &&
+      github.ref == 'refs/heads/main' && inputs.transport == 'registry'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-scan-registry.yml
+    with:
+      source_sha: ${{ github.sha }}
+      runner_label: ${{ vars.COMMONS_IMAGE_RUNNER_LABEL }}
+      buildkit_profile: ${{ vars.COMMONS_BUILDKIT_PROFILE }}
+      component: fixture
+      context: tests/fixtures/container
+      dockerfile: tests/fixtures/container/Dockerfile
+      image: ghcr.io/javadevjt/actions-commons-fixture
+      platforms: linux/amd64
+  publish:
+    name: Verify and publish staging fixture
+    needs: [archive, registry]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      ((inputs.transport == 'oci-archive' && needs.archive.result == 'success') ||
+       (inputs.transport == 'registry' && needs.registry.result == 'success'))
+    runs-on: ${{ vars.COMMONS_RUNNER_LABEL }}
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Require an exact candidate artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.archive.outputs.artifact_id || needs.registry.outputs.artifact_id }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.archive.outputs.artifact_id || needs.registry.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidates/fixture
+      - name: Install Skopeo on an explicitly selected GitHub-hosted fixture runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends skopeo
+      - name: Verify fixture publisher prerequisites
+        run: |
+          command -v skopeo
+      - id: publish
+        uses: ./actions/publish-verified-image
+        with:
+          source-sha: ${{ github.sha }}
+          candidate-root: ${{ runner.temp }}/candidates
+          github-token: ${{ github.token }}
+          registry-token: ${{ github.token }}
+          release-set: >-
+            [{"component":"fixture","image":"ghcr.io/javadevjt/actions-commons-fixture",
+            "platforms":["linux/amd64"],"aliases":["fixture-${{ github.run_id }}-${{ github.run_attempt }}"]}]
+      - name: Retain fixture write journal
+        if: always() && steps.publish.outputs.journal != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: fixture-write-journal
+          path: ${{ steps.publish.outputs.journal }}
+          if-no-files-found: ignore
+          retention-days: 1

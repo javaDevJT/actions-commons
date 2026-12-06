@@ -19,7 +19,7 @@ class ContractError(ValueError):
     """A candidate or release request failed validation."""
 
 
-SLUG = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*\Z", re.ASCII)
+SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z", re.ASCII)
 IMAGE = re.compile(r"ghcr\.io/[a-z0-9-]+/[a-z0-9]+(?:[._-]+[a-z0-9]+)*\Z", re.ASCII)
 PLATFORM = re.compile(r"linux/[a-z0-9]+(?:/v[1-9][0-9]*)?\Z", re.ASCII)
 TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,127}\Z", re.ASCII)
@@ -130,7 +130,7 @@ def validate_release(root, specifications, run, *, require_aliases=False):
     for spec in specifications:
         require(isinstance(spec, dict), "Expected a release component object")
         component = checked(SLUG, spec.get("component"), "component name")
-        require(len(component) <= 48 and component not in components, "Repeated or oversized component")
+        require(len(component) <= 64 and component not in components, "Repeated or oversized component")
         components.add(component)
         image = checked(IMAGE, spec.get("image"), "GHCR image")
         require(image.split("/")[1] == run.repository.split("/")[0],
@@ -157,6 +157,7 @@ def validate_release(root, specifications, run, *, require_aliases=False):
         }
         for field, expected in bindings.items():
             require(evidence.get(field) == expected, f"Evidence does not match the expected {field}")
+        checked(SHA, evidence.get("commons_sha"), "resolved commons SHA")
         require(set(platform_set(evidence.get("platforms"))) == set(platforms),
                 "Evidence platform set does not match the release")
         scans = evidence.get("scans")

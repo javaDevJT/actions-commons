@@ -36,6 +36,9 @@ jobs:
           [[ "$RUNNER_LABEL" =~ ^[A-Za-z0-9_.-]{1,100}$ ]] || {
             echo '::error::runner_label must be one trusted runner label'; exit 1;
           }
+          [[ "$RUNNER_LABEL" != self-hosted ]] || {
+            echo '::error::runner_label must select a specific private runner label'; exit 1;
+          }
           [[ "$SCANNER_PROFILE" == gitleaks ]] || {
             echo '::error::unsupported scanner_profile'; exit 1;
           }

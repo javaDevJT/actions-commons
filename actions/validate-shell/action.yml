@@ -1,0 +1,144 @@
+name: Validate shell and Dockerfile sources
+description: Run pinned ShellCheck and Hadolint profiles without accepting shell commands.
+inputs:
+  shellcheck_profile:
+    description: One of strict or source-following.
+    required: false
+    default: strict
+  shellcheck_scope:
+    description: Repository-relative directory or file to scan for shell scripts.
+    required: false
+    default: .
+  shellcheck_source_path:
+    description: Repository-relative source search directory used by source-following.
+    required: false
+    default: .
+  shellcheck_exclusions:
+    description: Comma-separated ShellCheck rule IDs, such as SC1091; no CLI flags are accepted.
+    required: false
+    default: ''
+  dockerfile:
+    description: Repository-relative Dockerfile path; set empty to skip Hadolint.
+    required: false
+    default: Dockerfile
+  hadolint_profile:
+    description: One of error, warning, info, or style.
+    required: false
+    default: warning
+  hadolint_exclusions:
+    description: Comma-separated Hadolint rule IDs such as DL3006; no CLI flags are accepted.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Validate lint profiles and paths
+      shell: bash
+      env:
+        SHELLCHECK_PROFILE: ${{ inputs.shellcheck_profile }}
+        SHELLCHECK_SCOPE: ${{ inputs.shellcheck_scope }}
+        SHELLCHECK_SOURCE_PATH: ${{ inputs.shellcheck_source_path }}
+        SHELLCHECK_EXCLUSIONS: ${{ inputs.shellcheck_exclusions }}
+        DOCKERFILE: ${{ inputs.dockerfile }}
+        HADOLINT_PROFILE: ${{ inputs.hadolint_profile }}
+        HADOLINT_EXCLUSIONS: ${{ inputs.hadolint_exclusions }}
+      run: |
+        set -euo pipefail
+        case "$SHELLCHECK_PROFILE" in strict|source-following) ;; *) echo "::error::Unsupported shellcheck_profile"; exit 1 ;; esac
+        case "$HADOLINT_PROFILE" in error|warning|info|style) ;; *) echo "::error::Unsupported hadolint_profile"; exit 1 ;; esac
+        for path in "$SHELLCHECK_SCOPE" "$SHELLCHECK_SOURCE_PATH"; do
+          if [[ -z "$path" || "$path" == /* || "$path" == -* || "$path" == *$'\n'* || "$path" == *$'\r'* || "$path" == .. || "$path" == ../* || "$path" == */../* || "$path" == */.. ]]; then
+            echo "::error::ShellCheck paths must be repository-relative and cannot contain parent traversal"
+            exit 1
+          fi
+          if [[ ! -e "$path" ]]; then
+            echo "::error::ShellCheck path does not exist"
+            exit 1
+          fi
+        done
+        if [[ -n "$DOCKERFILE" ]]; then
+          if [[ "$DOCKERFILE" == /* || "$DOCKERFILE" == -* || "$DOCKERFILE" == *$'\n'* || "$DOCKERFILE" == *$'\r'* || "$DOCKERFILE" == .. || "$DOCKERFILE" == ../* || "$DOCKERFILE" == */../* || "$DOCKERFILE" == */.. || ! -f "$DOCKERFILE" ]]; then
+            echo "::error::dockerfile must be an existing repository-relative file without parent traversal"
+            exit 1
+          fi
+        fi
+        IFS=, read -r -a shellcheck_codes <<< "$SHELLCHECK_EXCLUSIONS"
+        for code in "${shellcheck_codes[@]}"; do
+          [[ -z "$code" ]] && continue
+          if [[ ! "$code" =~ ^SC[0-9]{4}$ ]]; then
+            echo "::error::shellcheck_exclusions must contain only SC#### rule IDs"
+            exit 1
+          fi
+        done
+        IFS=, read -r -a hadolint_codes <<< "$HADOLINT_EXCLUSIONS"
+        for code in "${hadolint_codes[@]}"; do
+          [[ -z "$code" ]] && continue
+          if [[ ! "$code" =~ ^DL[0-9]{4}$ ]]; then
+            echo "::error::hadolint_exclusions must contain only DL#### rule IDs"
+            exit 1
+          fi
+        done
+
+    - name: Download and run checksum-verified ShellCheck
+      shell: bash
+      env:
+        RUNNER_TEMP: ${{ runner.temp }}
+        SHELLCHECK_PROFILE: ${{ inputs.shellcheck_profile }}
+        SHELLCHECK_SCOPE: ${{ inputs.shellcheck_scope }}
+        SHELLCHECK_SOURCE_PATH: ${{ inputs.shellcheck_source_path }}
+        SHELLCHECK_EXCLUSIONS: ${{ inputs.shellcheck_exclusions }}
+      run: |
+        set -euo pipefail
+        if [[ "$(uname -s)" != Linux ]]; then
+          echo "::error::validate-shell currently supports Linux runners"
+          exit 1
+        fi
+        version=v0.12.0
+        case "$(uname -m)" in
+          x86_64)
+            asset_arch=x86_64
+            asset_sha256=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+            ;;
+          aarch64|arm64)
+            asset_arch=aarch64
+            asset_sha256=ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491
+            ;;
+          *)
+            echo "::error::validate-shell supports Linux x86_64 and ARM64 runners"
+            exit 1
+            ;;
+        esac
+        archive="shellcheck-${version}.linux.${asset_arch}.tar.xz"
+        install_dir="$RUNNER_TEMP/actions-commons-shellcheck-${version}"
+        mkdir -p "$install_dir"
+        curl --fail --location --silent --show-error --retry 3 \
+          "https://github.com/koalaman/shellcheck/releases/download/${version}/${archive}" \
+          --output "$install_dir/$archive"
+        printf '%s  %s\n' "$asset_sha256" "$install_dir/$archive" | sha256sum --check --status
+        tar -xJf "$install_dir/$archive" -C "$install_dir"
+        shellcheck_bin="$install_dir/shellcheck-${version}/shellcheck"
+        "$shellcheck_bin" --version
+
+        shellcheck_args=()
+        if [[ "$SHELLCHECK_PROFILE" == source-following ]]; then
+          shellcheck_args+=(--external-sources --source-path="$SHELLCHECK_SOURCE_PATH")
+        fi
+        IFS=, read -r -a shellcheck_codes <<< "$SHELLCHECK_EXCLUSIONS"
+        for code in "${shellcheck_codes[@]}"; do
+          [[ -z "$code" ]] && continue
+          shellcheck_args+=(--exclude "$code")
+        done
+        mapfile -d '' shell_files < <(find "$SHELLCHECK_SCOPE" -type f \( -name '*.sh' -o -name '*.bash' \) -print0 | sort -z)
+        if ((${#shell_files[@]} == 0)); then
+          echo "No .sh or .bash files found in the selected scope."
+        else
+          "$shellcheck_bin" "${shellcheck_args[@]}" "${shell_files[@]}"
+        fi
+
+    - name: Run pinned Hadolint action
+      if: ${{ inputs.dockerfile != '' }}
+      uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0; image is digest-pinned in the action's Dockerfile
+      with:
+        dockerfile: ${{ inputs.dockerfile }}
+        failure-threshold: ${{ inputs.hadolint_profile }}
+        ignore: ${{ inputs.hadolint_exclusions }}

@@ -1,0 +1,57 @@
+name: Read-only image canary
+on:
+  push:
+    branches: [main, 'implementation/**', 'ci/**']
+    paths:
+      - '.github/workflows/**'
+      - 'actions/**'
+      - 'tests/fixtures/container/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    uses: ./.github/workflows/scan-source.yml
+    with:
+      source_sha: ${{ github.sha }}
+      runner_label: ${{ vars.COMMONS_RUNNER_LABEL }}
+      scanner_profile: gitleaks
+  candidate:
+    needs: [source]
+    uses: ./.github/workflows/build-scan-oci.yml
+    with:
+      source_sha: ${{ github.sha }}
+      runner_label: ${{ vars.COMMONS_IMAGE_RUNNER_LABEL }}
+      buildkit_profile: ${{ vars.COMMONS_BUILDKIT_PROFILE }}
+      component: fixture
+      context: tests/fixtures/container
+      dockerfile: tests/fixtures/container/Dockerfile
+      image: ghcr.io/javadevjt/actions-commons-fixture
+      platforms: linux/amd64,linux/arm64
+  verify:
+    name: Verify offline candidate
+    needs: [candidate]
+    runs-on: ${{ vars.COMMONS_RUNNER_LABEL }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Require an exact candidate artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.candidate.outputs.artifact_id }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidates/fixture
+      - uses: ./actions/verify-candidate
+        with:
+          source-sha: ${{ github.sha }}
+          candidate-root: ${{ runner.temp }}/candidates
+          release-set: '[{"component":"fixture","image":"ghcr.io/javadevjt/actions-commons-fixture","platforms":["linux/amd64","linux/arm64"]}]'

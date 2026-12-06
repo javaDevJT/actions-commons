@@ -48,6 +48,7 @@ jobs:
           CLEANUP_SELECTION: ${{ inputs.selection }}
           CLEANUP_REASON: ${{ inputs.reason }}
           AGE_DAYS: ${{ inputs.minimum_age_days }}
+          RUNNER_LABEL: ${{ inputs.runner_label }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -59,6 +60,10 @@ jobs:
               "run ID": os.environ.get("RUN_ID", ""),
               "run attempt": os.environ.get("RUN_ATTEMPT", ""),
           }
+          runner_label = os.environ.get("RUNNER_LABEL", "")
+          if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", runner_label) or runner_label == "self-hosted":
+              print("::error::runner_label must select one specific private runner label")
+              sys.exit(1)
           for label, value in values.items():
               if not re.fullmatch(r"[1-9][0-9]{0,19}", value):
                   print(f"::error::{label} must be a positive decimal integer")

@@ -46,6 +46,8 @@ jobs:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
 
+      # This action ref is immutable, but its metadata still points to ghcr.io/hacs/action:main.
+      # Callers with digest-pinned HACS adapters should retain those until runtime parity is proven.
       - name: Validate HACS integration
         uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
         with:

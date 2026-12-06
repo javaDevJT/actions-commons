@@ -1,0 +1,123 @@
+name: Run a Dockerfile verification target
+description: Build a caller-owned verification target without pushing an image. Set up the builder first with actions/setup-private-buildkit.
+inputs:
+  source_root:
+    description: Absolute path to the exact caller checkout.
+    required: true
+  source_sha:
+    description: Expected 40-character source commit.
+    required: true
+  caller_sha:
+    description: Caller workflow SHA; source_sha must match it exactly.
+    required: true
+  context:
+    description: Context directory relative to the caller checkout.
+    required: false
+    default: .
+  dockerfile:
+    description: Dockerfile path relative to the caller checkout.
+    required: false
+    default: Dockerfile
+  target:
+    description: Named Dockerfile verification target.
+    required: true
+  platforms:
+    description: Ordered comma-separated platform list.
+    required: false
+    default: linux/amd64
+  cache_from:
+    description: Optional caller-approved BuildKit cache-from configuration.
+    required: false
+  cache_to:
+    description: Optional caller-approved BuildKit cache-to configuration.
+    required: false
+runs:
+  using: composite
+  steps:
+    - id: validate
+      shell: bash
+      env:
+        SOURCE_ROOT: ${{ inputs.source_root }}
+        SOURCE_SHA: ${{ inputs.source_sha }}
+        CALLER_SHA: ${{ inputs.caller_sha }}
+        CONTEXT_PATH: ${{ inputs.context }}
+        DOCKERFILE_PATH: ${{ inputs.dockerfile }}
+        TARGET_NAME: ${{ inputs.target }}
+        PLATFORMS: ${{ inputs.platforms }}
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import os
+        import pathlib
+        import re
+        import subprocess
+        import sys
+
+        def fail(message):
+            print(f"::error::{message}", file=sys.stderr)
+            raise SystemExit(1)
+
+        root = pathlib.Path(os.environ["SOURCE_ROOT"]).resolve(strict=True)
+        sha = os.environ["SOURCE_SHA"]
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            fail("source_sha must be a lowercase 40-character commit SHA")
+        if sha != os.environ["CALLER_SHA"]:
+            fail("source_sha must match the exact caller github.sha")
+        head = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+        ).strip()
+        if head != sha:
+            fail(f"checked-out source {head} does not match source_sha")
+
+        def under_checkout(value, label, want_directory):
+            candidate = pathlib.Path(value)
+            if candidate.is_absolute():
+                fail(f"{label} must be relative to the caller checkout")
+            try:
+                resolved = (root / candidate).resolve(strict=True)
+                resolved.relative_to(root)
+            except (OSError, ValueError):
+                fail(f"{label} must exist inside the caller checkout")
+            if want_directory and not resolved.is_dir():
+                fail(f"{label} must be a directory")
+            if not want_directory and not resolved.is_file():
+                fail(f"{label} must be a regular file")
+            return resolved
+
+        context = under_checkout(os.environ["CONTEXT_PATH"], "context", True)
+        dockerfile = under_checkout(os.environ["DOCKERFILE_PATH"], "dockerfile", False)
+        target = os.environ["TARGET_NAME"]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", target):
+            fail("target must be a valid non-empty Dockerfile target name")
+        try:
+            dockerfile.relative_to(context)
+        except ValueError:
+            fail("dockerfile must be inside the selected build context")
+
+        platforms = os.environ["PLATFORMS"].split(",")
+        if not platforms or any(not p for p in platforms):
+            fail("platforms must be a non-empty comma-separated list")
+        if len(platforms) > 8:
+            fail("platforms must contain no more than eight entries")
+        if len(set(platforms)) != len(platforms):
+            fail("platforms must not contain duplicates")
+        for platform in platforms:
+            if not re.fullmatch(r"linux/[a-z0-9]+(?:/v[1-9][0-9]*)?", platform):
+                fail(f"unsupported platform syntax: {platform}")
+
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"context={context}\n")
+            out.write(f"dockerfile={dockerfile}\n")
+            out.write(f"platforms={','.join(platforms)}\n")
+        PY
+    - name: Run the verification target without registry writes
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      timeout-minutes: 60
+      with:
+        context: ${{ steps.validate.outputs.context }}
+        file: ${{ steps.validate.outputs.dockerfile }}
+        target: ${{ inputs.target }}
+        platforms: ${{ steps.validate.outputs.platforms }}
+        cache-from: ${{ inputs.cache_from }}
+        cache-to: ${{ inputs.cache_to }}
+        push: false

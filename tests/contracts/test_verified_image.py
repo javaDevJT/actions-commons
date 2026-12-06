@@ -73,6 +73,7 @@ class VerificationTests(unittest.TestCase):
             "schema_version": 1, "repository": "owner/source", "repository_id": "7",
             "source_sha": "a" * 40, "run_id": "17", "run_attempt": "2",
             "component": component, "image": image, "platforms": ["linux/amd64"],
+            "commons_sha": "c" * 40,
             "transport": transport, "archive_sha256": hashlib.sha256(archive).hexdigest(),
             "scans": [{"id": "grype", "status": "passed", "report_file": "grype.json",
                        "report_sha256": hashlib.sha256(data).hexdigest()}],
