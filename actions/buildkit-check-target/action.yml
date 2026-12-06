@@ -89,11 +89,6 @@ runs:
         target = os.environ["TARGET_NAME"]
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", target):
             fail("target must be a valid non-empty Dockerfile target name")
-        try:
-            dockerfile.relative_to(context)
-        except ValueError:
-            fail("dockerfile must be inside the selected build context")
-
         platforms = os.environ["PLATFORMS"].split(",")
         if not platforms or any(not p for p in platforms):
             fail("platforms must be a non-empty comma-separated list")

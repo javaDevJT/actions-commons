@@ -110,8 +110,6 @@ def prepare() -> None:
     source_root, platforms, _, image, transport = valid_metadata()
     context = resolve_inside(source_root, os.environ["CONTEXT"], "context", True)
     dockerfile = resolve_inside(source_root, os.environ["DOCKERFILE"], "dockerfile", False)
-    if not is_within(dockerfile, context):
-        fail("dockerfile must be inside the selected build context")
 
     run_id = os.environ["RUN_ID"]
     run_attempt = os.environ["RUN_ATTEMPT"]
