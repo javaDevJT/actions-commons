@@ -1,0 +1,27 @@
+name: Scan Quarterback history with the caller-verified Gitleaks binary
+description: Apply Quarterback's checked-out event-range policy without installing another scanner.
+inputs:
+  binary_path:
+    description: Checksum-verified Gitleaks executable installed by Quarterback private-tools.
+    required: true
+  version:
+    description: Expected Gitleaks version from the caller's checksum-verified installer.
+    required: true
+  config_path:
+    description: Quarterback's checked-out .gitleaks.toml policy file.
+    required: true
+  report_path:
+    description: Raw JSON report path consumed by Quarterback's bounded report sanitizer.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Scan checked-out history with the verified Gitleaks binary
+      shell: bash
+      env:
+        GITLEAKS_BIN: ${{ inputs.binary_path }}
+        GITLEAKS_VERSION: ${{ inputs.version }}
+        GITLEAKS_CONFIG: ${{ inputs.config_path }}
+        GITLEAKS_REPORT: ${{ inputs.report_path }}
+        HOME: ${{ github.workspace }}
+      run: bash "$GITHUB_ACTION_PATH/scan.sh"
