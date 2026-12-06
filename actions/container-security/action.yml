@@ -24,6 +24,9 @@ inputs:
   image:
     description: Syft image source, such as a local OCI archive or registry digest reference.
     required: false
+  report-image:
+    description: Optional image locator to record in the minimized report. The scan always reads the image input.
+    required: false
   platforms:
     description: Comma-separated Linux image platforms to scan.
     required: false
@@ -136,7 +139,7 @@ runs:
       env:
         SECURITY_REPORT_DIRECTORY: ${{ inputs.report-directory }}
         SECURITY_PLATFORMS: ${{ inputs.platforms }}
-        SECURITY_IMAGE: ${{ inputs.image }}
+        SECURITY_IMAGE: ${{ inputs.report-image || inputs.image }}
         SECURITY_REPORT_REVISION: ${{ inputs.revision || github.sha }}
         SECURITY_PROFILE: ${{ inputs.profile }}
         SECURITY_ARTIFACT_NAME: ${{ inputs.artifact-name }}
