@@ -89,14 +89,76 @@ else
   common_flags+=(--exit-code=1)
 fi
 
+report_findings() {
+  python3 - "$report_path" <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+
+try:
+    report = Path(sys.argv[1])
+    if report.stat().st_size > 8 * 1024 * 1024:
+        raise SystemExit(2)
+    findings = json.loads(report.read_text(encoding="utf-8"))
+except (OSError, UnicodeError, json.JSONDecodeError):
+    raise SystemExit(2)
+if not isinstance(findings, list):
+    raise SystemExit(2)
+if not findings:
+    raise SystemExit(1)
+
+print(f"Gitleaks findings detected count={len(findings)}")
+for finding in findings[:50]:
+    if not isinstance(finding, dict):
+        print("Gitleaks finding details unavailable")
+        continue
+    rule = finding.get("RuleID")
+    if not isinstance(rule, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", rule):
+        rule = "unknown"
+    path = finding.get("File")
+    if not isinstance(path, str):
+        path = "unknown"
+    path = path.replace("\\", "/")
+    if path.startswith("/") or any(part in ("", ".", "..") for part in path.split("/")):
+        path = "unknown"
+    path = re.sub(r"[^A-Za-z0-9._/-]", "_", path)[:180] or "unknown"
+    line = finding.get("StartLine")
+    if isinstance(line, bool) or not isinstance(line, int) or line < 1:
+        line = "?"
+    print(f"Gitleaks finding rule={rule} file={path} line={line}")
+if len(findings) > 50:
+    print(f"Gitleaks finding details omitted={len(findings) - 50}")
+PY
+}
+
+run_gitleaks() {
+  local scan_status=0
+  "$@" || scan_status=$?
+  if [[ "$findings_gate" == step ]]; then
+    if [[ "$scan_status" -ne 0 ]]; then
+      report_findings || true
+      return "$scan_status"
+    fi
+    local report_status=0
+    report_findings || report_status=$?
+    case "$report_status" in
+      0) return 1 ;;
+      1) return 0 ;;
+      *) fail 'Gitleaks did not produce a valid findings report.' ;;
+    esac
+  fi
+  return "$scan_status"
+}
+
 case "$policy_profile" in
   all-history)
     # This is the original Commons policy: scan every ref in the full caller checkout.
-    "$scanner" git "${common_flags[@]}" --log-opts=--all "$source_dir"
+    run_gitleaks "$scanner" git "${common_flags[@]}" --log-opts=--all "$source_dir"
     ;;
   gitleaks-default)
     # Backyard's go-run invocation omitted --log-opts, so Gitleaks used its versioned default.
-    "$scanner" git "${common_flags[@]}" "$source_dir"
+    run_gitleaks "$scanner" git "${common_flags[@]}" "$source_dir"
     ;;
   event-range|website-snapshot)
     [[ "$head" =~ $sha_pattern && "$head" == "${SCAN_HEAD_SHA:-}" ]] ||
@@ -144,7 +206,7 @@ case "$policy_profile" in
 
     if [[ -n "$range" ]]; then
       printf 'Scanning Git history range %s\n' "$range"
-      "$scanner" git "${policy_flags[@]}" --log-opts="--full-history -m $range" "$source_dir"
+      run_gitleaks "$scanner" git "${policy_flags[@]}" --log-opts="--full-history -m $range" "$source_dir"
     else
       printf 'Scanning checked-out source at %s\n' "$head"
       source_tree="$scan_dir/source"
@@ -172,7 +234,7 @@ case "$policy_profile" in
 
       (
         cd -- "$source_tree"
-        "$scanner" dir "${policy_flags[@]}" .
+        run_gitleaks "$scanner" dir "${policy_flags[@]}" .
       )
     fi
     ;;
