@@ -89,20 +89,26 @@ class Candidate:
     archive: Path | None
 
 
-def scan_passed(path, expected_hash):
+def scan_passed(path, expected_hash, platforms):
     checked(SHA256, expected_hash, "scan report checksum")
     report = load_json(path, 32 * 1024 * 1024)
     require(checksum(path) == expected_hash, "Scan report checksum mismatch")
-    matches = report.get("matches") if isinstance(report, dict) else None
-    require(isinstance(matches, list), "Grype report has no matches array")
-    for match in matches:
-        finding = match.get("vulnerability") if isinstance(match, dict) else None
-        severity = finding.get("severity") if isinstance(finding, dict) else None
-        require(isinstance(severity, str), "Grype finding has no severity")
-        severity = severity.lower()
-        require(severity in {"unknown", "negligible", "low", "medium", "high", "critical"},
-                "Grype finding has an unrecognized severity")
-        require(severity not in {"high", "critical"}, "Grype report contains a blocking finding")
+    require(isinstance(report, dict) and type(report.get("schema_version")) is int
+            and report["schema_version"] == 1, "Unsupported Grype report schema")
+    reports = report.get("reports")
+    require(isinstance(reports, dict) and set(reports) == set(platforms),
+            "Expected one Grype report for every required platform")
+    for platform, platform_report in reports.items():
+        matches = platform_report.get("matches") if isinstance(platform_report, dict) else None
+        require(isinstance(matches, list), "Grype report has no matches array")
+        for match in matches:
+            finding = match.get("vulnerability") if isinstance(match, dict) else None
+            severity = finding.get("severity") if isinstance(finding, dict) else None
+            require(isinstance(severity, str), "Grype finding has no severity")
+            severity = severity.lower()
+            require(severity in {"unknown", "negligible", "low", "medium", "high", "critical"},
+                    "Grype finding has an unrecognized severity")
+            require(severity not in {"high", "critical"}, f"Grype report contains a blocking finding for {platform}")
 
 
 def platform_set(platforms):
@@ -159,7 +165,7 @@ def validate_release(root, specifications, run, *, require_aliases=False):
         scan = scans[0]
         require(scan.get("id") == EXPECTED_SCAN and scan.get("status") == "passed"
                 and scan.get("report_file") == "grype.json", "Required Grype scan did not pass")
-        scan_passed(directory / "grype.json", scan.get("report_sha256"))
+        scan_passed(directory / "grype.json", scan.get("report_sha256"), platforms)
 
         archive, digest = None, None
         if evidence.get("transport") == "oci-archive":

@@ -65,7 +65,9 @@ class VerificationTests(unittest.TestCase):
         image = f"ghcr.io/owner/{component}"
         archive = b"archive-" + component.encode()
         (folder / "candidate.tar").write_bytes(archive)
-        data = json.dumps(report if report is not None else {"matches": []}).encode()
+        data = json.dumps({"schema_version": 1, "reports": {
+            "linux/amd64": report if report is not None else {"matches": []},
+        }}).encode()
         (folder / "grype.json").write_bytes(data)
         evidence = {
             "schema_version": 1, "repository": "owner/source", "repository_id": "7",
@@ -123,6 +125,28 @@ class VerificationTests(unittest.TestCase):
                 self.replace("frontend", **{field: wrong})
                 with self.assertRaisesRegex(ContractError, field):
                     self.verify()
+
+    def test_missing_second_platform_report_blocks_the_release(self):
+        platforms = ["linux/amd64", "linux/arm64"]
+        self.spec[-1]["platforms"] = platforms
+        self.replace("frontend", platforms=platforms)
+        with self.assertRaisesRegex(ContractError, "every required platform"):
+            self.verify()
+
+    def test_finding_on_later_platform_blocks_the_release(self):
+        platforms = ["linux/amd64", "linux/arm64"]
+        self.spec[-1]["platforms"] = platforms
+        report = json.dumps({"schema_version": 1, "reports": {
+            "linux/amd64": {"matches": []},
+            "linux/arm64": {"matches": [{"vulnerability": {"severity": "Critical"}}]},
+        }}).encode()
+        (self.root / "frontend" / "grype.json").write_bytes(report)
+        self.replace("frontend", platforms=platforms, scans=[{
+            "id": "grype", "status": "passed", "report_file": "grype.json",
+            "report_sha256": hashlib.sha256(report).hexdigest(),
+        }])
+        with self.assertRaisesRegex(ContractError, "blocking finding for linux/arm64"):
+            self.verify()
 
     def test_changed_archive_bytes_fail_validation(self):
         (self.root / "frontend" / "candidate.tar").write_bytes(b"something else")

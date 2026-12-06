@@ -25,7 +25,7 @@ Compose the source and toolchain checks your project needs, then make candidate 
 
 Schema v1 binds the repository ID, source SHA, workflow run, attempt, component, repository-owned image, exact platforms, and the successful Grype report checksum. An offline candidate supplies `candidate.tar` and its checksum. A registry candidate supplies a scanned immutable digest. Each component uses `evidence.json` and `grype.json`. The publisher checks the complete release set before staging or writing aliases. It checks the branch head and verifies the staged and promoted registry subjects. Release alias writes are individual registry operations. Preserve the write journal for reconciliation if a later write fails.
 
-The publisher needs Python and Skopeo on the caller's runner. Supply a named GitHub read token and a package-write credential for the GHCR destination. Set the permissions at the caller job. For a `workflow_run` publisher, provide the configured upstream workflow ID and keep the source checks in the caller.
+Every declared runtime platform must have a successful report in `grype.json`, under `reports` keyed by platform. For a publisher the runner needs Python and Skopeo. Supply a named GitHub read token and a package-write credential for the GHCR destination. Set the permissions at the caller job. For a `workflow_run` publisher, provide the configured upstream workflow ID and keep the source checks in the caller.
 
 Use `build-receipt` only after successful verified publication to emit the digest marker expected by compatible receipt readers. Callers decide which events can submit or sign receipts and retain their exact required job and step identities.
 

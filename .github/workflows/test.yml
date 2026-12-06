@@ -35,4 +35,5 @@ jobs:
             | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
       - name: Validate workflows
-        run: "$RUNNER_TEMP/actionlint"
+        run: |
+          "$RUNNER_TEMP/actionlint"
