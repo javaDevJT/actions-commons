@@ -1,0 +1,40 @@
+name: CI
+on:
+  push:
+    branches: [main, 'implementation/**', 'ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Contracts
+    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    runs-on: ${{ vars.COMMONS_RUNNER_LABEL }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Run contract fixtures
+        run: python3 -m unittest discover -s tests/contracts -v
+      - name: Install checksum-verified actionlint
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --silent --show-error --location --retry 2 \
+            --output "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" \
+            | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+      - name: Validate workflows
+        run: |
+          # actionlint 1.7.12 predates these two GitHub job context properties.
+          "$RUNNER_TEMP/actionlint" \
+            -ignore 'property "workflow_(repository|sha)" is not defined in object type \{check_run_id:'

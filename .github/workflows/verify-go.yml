@@ -1,0 +1,76 @@
+name: Verify Go
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: Exact caller commit SHA to test.
+        required: true
+        type: string
+      runner_label:
+        description: Required private runner label supplied by the caller.
+        required: true
+        type: string
+      module_dir:
+        description: Go module directory relative to the caller repository.
+        required: false
+        default: .
+        type: string
+      test_profile:
+        description: Fixed Go validation profile; currently test-and-vet.
+        required: false
+        default: test-and-vet
+        type: string
+jobs:
+  verify:
+    name: Go module validation
+    runs-on: ${{ inputs.runner_label }}
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - name: Validate source SHA and test profile
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          TEST_PROFILE: ${{ inputs.test_profile }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::source_sha must be a full 40-character commit SHA"
+            exit 1
+          fi
+          if [[ "$TEST_PROFILE" != test-and-vet ]]; then
+            echo "::error::Unsupported test_profile"
+            exit 1
+          fi
+
+      - name: Check out caller source at the requested SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out shared actions at the called workflow SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: actions-commons
+          persist-credentials: false
+
+      - name: Set up Go from module go.mod
+        uses: ./actions-commons/actions/setup-go
+        with:
+          module_dir: source/${{ inputs.module_dir }}
+
+      - name: Run Go tests
+        shell: bash
+        working-directory: source/${{ inputs.module_dir }}
+        run: go test ./...
+
+      - name: Run Go vet
+        shell: bash
+        working-directory: source/${{ inputs.module_dir }}
+        run: go vet ./...

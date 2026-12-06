@@ -1,0 +1,44 @@
+name: Bounded artifact cleanup
+description: Observe or delete only old, temporary diagnostics from one exact caller run.
+inputs:
+  github_token:
+    description: Caller repository token with actions:read for observe or actions:write for delete.
+    required: true
+  target_run_id:
+    description: Exact workflow run ID in GITHUB_REPOSITORY.
+    required: true
+  target_run_attempt:
+    description: Exact completed attempt of target_run_id.
+    required: true
+  mode:
+    description: observe (default) or delete.
+    required: false
+    default: observe
+  selection:
+    description: Fixed artifact selection profile; only temporary-diagnostics-v1 is supported.
+    required: true
+  reason:
+    description: Short explicit reason recorded in bounded cleanup logs.
+    required: true
+  minimum_age_days:
+    description: Delete selected artifacts only after at least this many days; integer 1 through 90.
+    required: false
+    default: '7'
+runs:
+  using: composite
+  steps:
+    - name: Set up Python for bounded cleanup
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: '3.13'
+    - name: Apply the fixed cleanup selection
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        TARGET_RUN_ID: ${{ inputs.target_run_id }}
+        TARGET_RUN_ATTEMPT: ${{ inputs.target_run_attempt }}
+        CLEANUP_MODE: ${{ inputs.mode }}
+        CLEANUP_SELECTION: ${{ inputs.selection }}
+        CLEANUP_REASON: ${{ inputs.reason }}
+        MINIMUM_AGE_DAYS: ${{ inputs.minimum_age_days }}
+      run: python3 "$GITHUB_ACTION_PATH/cleanup.py"

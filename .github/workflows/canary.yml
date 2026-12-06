@@ -1,0 +1,47 @@
+name: Read-only toolchain canary
+on:
+  push:
+    branches: [main, 'implementation/**', 'ci/**']
+    paths:
+      - '.github/workflows/**'
+      - 'actions/**'
+      - 'tests/fixtures/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan-source:
+    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    uses: ./.github/workflows/scan-source.yml
+    with:
+      source_sha: ${{ github.sha }}
+      runner_label: ${{ vars.COMMONS_RUNNER_LABEL }}
+      scanner_profile: gitleaks
+  verify-python:
+    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    uses: ./.github/workflows/verify-python.yml
+    with:
+      source_sha: ${{ github.sha }}
+      runner_label: ${{ vars.COMMONS_RUNNER_LABEL }}
+      python_version: "3.13"
+      dependency_profile: pip-requirements
+      working_directory: tests/fixtures/python
+  verify-go:
+    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    uses: ./.github/workflows/verify-go.yml
+    with:
+      source_sha: ${{ github.sha }}
+      runner_label: ${{ vars.COMMONS_RUNNER_LABEL }}
+      module_dir: tests/fixtures/go
+  verify-node:
+    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    uses: ./.github/workflows/verify-node.yml
+    with:
+      source_sha: ${{ github.sha }}
+      runner_label: ${{ vars.COMMONS_RUNNER_LABEL }}
+      node_version: "22.23.2"
+      package_manager: npm
+      working_directory: tests/fixtures/node
+      lockfile_path: package-lock.json

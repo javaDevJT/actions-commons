@@ -1,0 +1,149 @@
+name: Set up a locked Node package profile
+description: Configure npm or pnpm with a frozen lockfile and fixed test profiles.
+inputs:
+  node_version:
+    description: Fixed Node major.minor.patch version.
+    required: true
+  package_manager:
+    description: One of npm or pnpm.
+    required: true
+  package_manager_version:
+    description: Exact pnpm version; required when package_manager is pnpm.
+    required: false
+    default: ''
+  working_directory:
+    description: Project directory relative to the checked out repository.
+    required: false
+    default: .
+  lockfile_path:
+    description: package-lock.json or pnpm-lock.yaml path relative to working_directory.
+    required: false
+    default: package-lock.json
+  install_dependencies:
+    description: String boolean; false retains Node and package-manager setup plus selected cache behavior, but skips install and test profiles.
+    required: false
+    default: 'true'
+  cache_dependencies:
+    description: String boolean; false disables explicit and automatic package-manager caching.
+    required: false
+    default: 'true'
+  test_profile:
+    description: One of test, typecheck, build, or test-typecheck-build.
+    required: false
+    default: test
+runs:
+  using: composite
+  steps:
+    - name: Validate Node profile and lockfile
+      shell: bash
+      env:
+        NODE_VERSION: ${{ inputs.node_version }}
+        PACKAGE_MANAGER: ${{ inputs.package_manager }}
+        PACKAGE_MANAGER_VERSION: ${{ inputs.package_manager_version }}
+        WORKING_DIRECTORY: ${{ inputs.working_directory }}
+        LOCKFILE_PATH: ${{ inputs.lockfile_path }}
+        INSTALL_DEPENDENCIES: ${{ inputs.install_dependencies }}
+        CACHE_DEPENDENCIES: ${{ inputs.cache_dependencies }}
+        TEST_PROFILE: ${{ inputs.test_profile }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$NODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::node_version must be a fixed major.minor.patch version"
+          exit 1
+        fi
+        case "$PACKAGE_MANAGER" in npm|pnpm) ;; *) echo "::error::Unsupported package_manager"; exit 1 ;; esac
+        case "$INSTALL_DEPENDENCIES" in true|false) ;; *) echo "::error::install_dependencies must be the string true or false"; exit 1 ;; esac
+        case "$CACHE_DEPENDENCIES" in true|false) ;; *) echo "::error::cache_dependencies must be the string true or false"; exit 1 ;; esac
+        if [[ "$PACKAGE_MANAGER" == "pnpm" && ! "$PACKAGE_MANAGER_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+          echo "::error::pnpm requires an exact package_manager_version"
+          exit 1
+        fi
+        case "$TEST_PROFILE" in test|typecheck|build|test-typecheck-build) ;; *) echo "::error::Unsupported test_profile"; exit 1 ;; esac
+        for path in "$WORKING_DIRECTORY" "$LOCKFILE_PATH"; do
+          if [[ -z "$path" || "$path" == /* || "$path" == -* || "$path" == *$'\n'* || "$path" == *$'\r'* || "$path" == .. || "$path" == ../* || "$path" == */../* || "$path" == */.. ]]; then
+            echo "::error::Node paths must be repository-relative and cannot contain parent traversal"
+            exit 1
+          fi
+        done
+        if [[ ! -d "$WORKING_DIRECTORY" ]]; then
+          echo "::error::working_directory does not exist"
+          exit 1
+        fi
+        if [[ "$PACKAGE_MANAGER" == "npm" && "${LOCKFILE_PATH##*/}" != "package-lock.json" ]]; then
+          echo "::error::npm requires package-lock.json"
+          exit 1
+        fi
+        if [[ "$PACKAGE_MANAGER" == "pnpm" && "${LOCKFILE_PATH##*/}" != "pnpm-lock.yaml" ]]; then
+          echo "::error::pnpm requires pnpm-lock.yaml"
+          exit 1
+        fi
+        if [[ ! -f "$WORKING_DIRECTORY/$LOCKFILE_PATH" || ! -f "$WORKING_DIRECTORY/package.json" ]]; then
+          echo "::error::The package manifest and lockfile must exist in working_directory"
+          exit 1
+        fi
+
+    - name: Set up pinned pnpm
+      if: ${{ inputs.package_manager == 'pnpm' }}
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        version: ${{ inputs.package_manager_version }}
+        run_install: false
+        cache: false
+
+    - name: Set up Node with lockfile cache
+      if: ${{ inputs.cache_dependencies == 'true' }}
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version: ${{ inputs.node_version }}
+        cache: ${{ inputs.package_manager }}
+        cache-dependency-path: ${{ format('{0}/{1}', inputs.working_directory, inputs.lockfile_path) }}
+        package-manager-cache: false
+
+    - name: Set up Node without package-manager caching
+      if: ${{ inputs.cache_dependencies == 'false' }}
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version: ${{ inputs.node_version }}
+        package-manager-cache: false
+
+    - name: Install with npm ci
+      if: ${{ inputs.package_manager == 'npm' && inputs.install_dependencies == 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      run: npm ci
+
+    - name: Install with pnpm frozen lockfile
+      if: ${{ inputs.package_manager == 'pnpm' && inputs.install_dependencies == 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      run: pnpm install --frozen-lockfile
+
+    - name: Run Node tests
+      if: ${{ inputs.install_dependencies == 'true' && (inputs.test_profile == 'test' || inputs.test_profile == 'test-typecheck-build') }}
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package_manager }}
+      run: |
+        set -euo pipefail
+        if [[ "$PACKAGE_MANAGER" == "npm" ]]; then npm test; else pnpm test; fi
+
+    - name: Run Node type checks
+      if: ${{ inputs.install_dependencies == 'true' && (inputs.test_profile == 'typecheck' || inputs.test_profile == 'test-typecheck-build') }}
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package_manager }}
+      run: |
+        set -euo pipefail
+        if [[ "$PACKAGE_MANAGER" == "npm" ]]; then npm run typecheck; else pnpm run typecheck; fi
+
+    - name: Build Node project
+      if: ${{ inputs.install_dependencies == 'true' && (inputs.test_profile == 'build' || inputs.test_profile == 'test-typecheck-build') }}
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      env:
+        PACKAGE_MANAGER: ${{ inputs.package_manager }}
+      run: |
+        set -euo pipefail
+        if [[ "$PACKAGE_MANAGER" == "npm" ]]; then npm run build; else pnpm run build; fi

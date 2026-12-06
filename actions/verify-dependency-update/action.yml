@@ -1,0 +1,26 @@
+name: Verify dependency update scope
+description: Compare an authorized same-repository bot PR with a fixed changed-file allowlist.
+inputs:
+  checkout-path:
+    description: Local checkout containing both the full base and candidate commits.
+    required: true
+  bot-id:
+    description: Explicit GitHub numeric user ID of the dependency update bot.
+    required: true
+  allowed-paths:
+    description: JSON array of repository-relative filenames that the bot may modify.
+    required: true
+outputs:
+  head-sha:
+    description: Exact approved head from the caller's PR event.
+    value: ${{ steps.scope.outputs.head-sha }}
+runs:
+  using: composite
+  steps:
+    - id: scope
+      shell: bash
+      env:
+        COMMONS_CHECKOUT: ${{ inputs.checkout-path }}
+        COMMONS_BOT_ID: ${{ inputs.bot-id }}
+        COMMONS_ALLOWED_PATHS: ${{ inputs.allowed-paths }}
+      run: python3 "$GITHUB_ACTION_PATH/verify_scope.py"

@@ -1,0 +1,84 @@
+name: Verify Node
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: Exact caller commit SHA to test.
+        required: true
+        type: string
+      runner_label:
+        description: Required private runner label supplied by the caller.
+        required: true
+        type: string
+      node_version:
+        description: Fixed Node major.minor.patch version.
+        required: true
+        type: string
+      package_manager:
+        description: One of npm or pnpm.
+        required: true
+        type: string
+      package_manager_version:
+        description: Exact pnpm version; required for pnpm.
+        required: false
+        default: ''
+        type: string
+      working_directory:
+        description: Project directory relative to the caller repository.
+        required: false
+        default: .
+        type: string
+      lockfile_path:
+        description: package-lock.json or pnpm-lock.yaml relative to working_directory.
+        required: false
+        default: package-lock.json
+        type: string
+      test_profile:
+        description: One of test, typecheck, build, or test-typecheck-build.
+        required: false
+        default: test
+        type: string
+jobs:
+  verify:
+    name: Node package validation
+    runs-on: ${{ inputs.runner_label }}
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - name: Validate source SHA
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::source_sha must be a full 40-character commit SHA"
+            exit 1
+          fi
+
+      - name: Check out caller source at the requested SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out shared actions at the called workflow SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: actions-commons
+          persist-credentials: false
+
+      - name: Install locked Node dependencies and run the selected profile
+        uses: ./actions-commons/actions/setup-node
+        with:
+          node_version: ${{ inputs.node_version }}
+          package_manager: ${{ inputs.package_manager }}
+          package_manager_version: ${{ inputs.package_manager_version }}
+          working_directory: source/${{ inputs.working_directory }}
+          lockfile_path: ${{ inputs.lockfile_path }}
+          test_profile: ${{ inputs.test_profile }}

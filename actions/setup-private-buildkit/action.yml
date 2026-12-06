@@ -1,0 +1,57 @@
+name: Set up private BuildKit
+description: Configure Buildx against the runner's fixed TLS-authenticated BuildKit endpoint or an explicit local canary profile.
+inputs:
+  profile:
+    description: Use the private remote TLS builder or the local Docker driver.
+    required: false
+    default: remote-tls
+outputs:
+  tls_directory:
+    description: Mounted TLS directory used by the remote builder. Empty for local profiles.
+    value: ${{ steps.configure.outputs.tls_directory }}
+runs:
+  using: composite
+  steps:
+    - id: configure
+      shell: bash
+      env:
+        BUILDKIT_PROFILE: ${{ inputs.profile }}
+      run: |
+        set -euo pipefail
+        case "$BUILDKIT_PROFILE" in
+          remote-tls)
+            tls_dir=/run/buildkit/tls
+            for cert in ca.pem client.pem client.key; do
+              cert_path="$tls_dir/$cert"
+              if [[ ! -f "$cert_path" || -L "$cert_path" || ! -r "$cert_path" ]]; then
+                echo "::error::Required mounted BuildKit TLS file is missing or unreadable: $cert_path"
+                exit 1
+              fi
+            done
+            printf 'tls_directory=%s\n' "$tls_dir" >> "$GITHUB_OUTPUT"
+            ;;
+          local)
+            printf 'tls_directory=\n' >> "$GITHUB_OUTPUT"
+            ;;
+          *)
+            echo "::error::Unsupported BuildKit profile. Use remote-tls or local."
+            exit 1
+            ;;
+        esac
+    - name: Connect to the fixed private BuildKit endpoint over TLS
+      if: ${{ inputs.profile == 'remote-tls' }}
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      with:
+        cache-binary: false
+        driver: remote
+        endpoint: tcp://buildkit:1234
+        driver-opts: |
+          cacert=/run/buildkit/tls/ca.pem
+          cert=/run/buildkit/tls/client.pem
+          key=/run/buildkit/tls/client.key
+    - name: Set up a local canary builder with OCI export support
+      if: ${{ inputs.profile == 'local' }}
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      with:
+        cache-binary: false
+        driver: docker-container

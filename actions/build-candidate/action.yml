@@ -1,0 +1,134 @@
+name: Prepare or record an image candidate
+description: Validate exact caller source and paths, then emit evidence only for a completed successful scan.
+inputs:
+  phase:
+    description: Use prepare before building or record after every platform scan passes.
+    required: true
+  transport:
+    description: Candidate transport, oci-archive or registry.
+    required: true
+  source_root:
+    description: Absolute path to the checked-out caller source.
+    required: true
+  source_sha:
+    description: Expected 40-character caller source commit.
+    required: true
+  caller_sha:
+    description: Caller workflow SHA; source_sha must match it exactly.
+    required: true
+  repository:
+    description: Caller repository in owner/name form.
+    required: true
+  repository_id:
+    description: Numeric caller repository ID as a string.
+    required: true
+  run_id:
+    description: Caller workflow run ID.
+    required: true
+  run_attempt:
+    description: Caller workflow run attempt.
+    required: true
+  component:
+    description: Lowercase component slug.
+    required: true
+  image:
+    description: Canonical lowercase GHCR image path without a tag or digest.
+    required: true
+  platforms:
+    description: Ordered comma-separated platform list.
+    required: true
+  dockerfile:
+    description: Dockerfile path relative to source_root.
+    required: false
+    default: Dockerfile
+  context:
+    description: Build context path relative to source_root.
+    required: false
+    default: .
+  commons_sha:
+    description: Resolved reusable-workflow SHA used for the helper checkout.
+    required: true
+  candidate_directory:
+    description: Candidate output directory returned by prepare.
+    required: false
+  archive:
+    description: Candidate OCI archive path for oci-archive transport.
+    required: false
+  digest:
+    description: Immutable sha256 registry digest for registry transport.
+    required: false
+  grype_report:
+    description: Combined Grype report path for all declared platforms.
+    required: false
+outputs:
+  context:
+    description: Validated absolute BuildKit context path.
+    value: ${{ steps.candidate.outputs.context }}
+  dockerfile:
+    description: Validated absolute Dockerfile path.
+    value: ${{ steps.candidate.outputs.dockerfile }}
+  platforms:
+    description: Validated ordered comma-separated platform list.
+    value: ${{ steps.candidate.outputs.platforms }}
+  platforms_json:
+    description: Validated ordered platform list as JSON.
+    value: ${{ steps.candidate.outputs.platforms_json }}
+  image:
+    description: Validated canonical lowercase GHCR image path.
+    value: ${{ steps.candidate.outputs.image }}
+  component:
+    description: Validated lowercase component slug.
+    value: ${{ steps.candidate.outputs.component }}
+  candidate_directory:
+    description: Candidate output directory under RUNNER_TEMP.
+    value: ${{ steps.candidate.outputs.candidate_directory }}
+  archive:
+    description: Candidate archive path under candidate_directory.
+    value: ${{ steps.candidate.outputs.archive }}
+  report:
+    description: Grype report path under candidate_directory.
+    value: ${{ steps.candidate.outputs.report }}
+  artifact_name:
+    description: Required candidate artifact name for this run attempt and component.
+    value: ${{ steps.candidate.outputs.artifact_name }}
+  staging_tag:
+    description: Unique immutable staging tag derived from this run attempt and component.
+    value: ${{ steps.candidate.outputs.staging_tag }}
+  evidence_json:
+    description: Compact source-bound evidence document emitted after all scans pass.
+    value: ${{ steps.candidate.outputs.evidence_json }}
+  archive_sha256:
+    description: Candidate OCI archive SHA-256 when transport is oci-archive.
+    value: ${{ steps.candidate.outputs.archive_sha256 }}
+  digest:
+    description: Immutable registry digest when transport is registry.
+    value: ${{ steps.candidate.outputs.digest }}
+  evidence_sha256:
+    description: SHA-256 of evidence.json.
+    value: ${{ steps.candidate.outputs.evidence_sha256 }}
+runs:
+  using: composite
+  steps:
+    - id: candidate
+      shell: bash
+      env:
+        PHASE: ${{ inputs.phase }}
+        TRANSPORT: ${{ inputs.transport }}
+        SOURCE_ROOT: ${{ inputs.source_root }}
+        SOURCE_SHA: ${{ inputs.source_sha }}
+        CALLER_SHA: ${{ inputs.caller_sha }}
+        REPOSITORY: ${{ inputs.repository }}
+        REPOSITORY_ID: ${{ inputs.repository_id }}
+        RUN_ID: ${{ inputs.run_id }}
+        RUN_ATTEMPT: ${{ inputs.run_attempt }}
+        COMPONENT: ${{ inputs.component }}
+        IMAGE: ${{ inputs.image }}
+        PLATFORMS: ${{ inputs.platforms }}
+        DOCKERFILE: ${{ inputs.dockerfile }}
+        CONTEXT: ${{ inputs.context }}
+        COMMONS_SHA: ${{ inputs.commons_sha }}
+        CANDIDATE_DIRECTORY: ${{ inputs.candidate_directory }}
+        ARCHIVE: ${{ inputs.archive }}
+        DIGEST: ${{ inputs.digest }}
+        GRYPE_REPORT: ${{ inputs.grype_report }}
+      run: python3 "$GITHUB_ACTION_PATH/candidate.py"

@@ -1,0 +1,42 @@
+name: Validate Home Assistant integration with Hassfest
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: Exact caller commit SHA to validate.
+        required: true
+        type: string
+      runner_label:
+        description: Required private runner label supplied by the caller.
+        required: true
+        type: string
+jobs:
+  validate:
+    name: Hassfest validation
+    runs-on: ${{ inputs.runner_label }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - name: Validate source SHA
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::source_sha must be a full 40-character commit SHA"
+            exit 1
+          fi
+
+      - name: Check out caller source at the requested SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+
+      # This action ref is immutable, but its composite step invokes the untagged ghcr.io/home-assistant/hassfest image.
+      # Callers with digest-pinned Hassfest adapters should retain those until runtime parity is proven.
+      - name: Run Hassfest validation
+        uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master
