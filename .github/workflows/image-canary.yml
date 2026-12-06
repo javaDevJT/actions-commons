@@ -87,3 +87,11 @@ jobs:
           source-sha: ${{ github.sha }}
           candidate-root: ${{ runner.temp }}/candidates
           release-set: '[{"component":"fixture","image":"ghcr.io/javadevjt/actions-commons-fixture","platforms":["linux/amd64","linux/arm64"]}]'
+      - name: Exercise the Trivy archive profile with read-only permissions
+        uses: ./actions/scan-trivy
+        with:
+          version: v0.76.1
+          input: ${{ runner.temp }}/candidates/fixture/candidate.tar
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'

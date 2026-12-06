@@ -41,6 +41,16 @@ class WorkflowFileTests(unittest.TestCase):
             with self.subTest(action=path.parent.name):
                 self.assertNotRegex(path.read_text(), r"(?m)^\s+timeout-minutes:")
 
+    def test_shared_build_exposes_upstream_identities_without_default_push(self):
+        build = (ROOT / "actions" / "build-image" / "action.yml").read_text()
+        self.assertRegex(build, r"(?m)^  push:\n    description: .*\n    required: false\n    default: 'false'$")
+        for output in ("imageid", "digest", "metadata"):
+            with self.subTest(output=output):
+                self.assertIn(f"value: ${{{{ steps.build.outputs.{output} }}}}", build)
+        for workflow in ("build-scan-oci.yml", "build-scan-registry.yml"):
+            content = (ROOT / ".github" / "workflows" / workflow).read_text()
+            self.assertIn("uses: ./commons/actions/build-image", content)
+
     def test_remote_buildkit_uses_the_private_runner_tls_mount(self):
         action = (ROOT / "actions" / "setup-private-buildkit" / "action.yml").read_text()
         remote = action.split("- name: Connect to the fixed private BuildKit endpoint over TLS", 1)[1]

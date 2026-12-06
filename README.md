@@ -6,6 +6,8 @@ Reusable GitHub Actions workflows and step actions for building, testing, scanni
 
 Use a `workflow_call` job at `javaDevJT/actions-commons/.github/workflows/<workflow>.yml@main` for a compatible standalone check. Use a step action at `javaDevJT/actions-commons/actions/<action>@main` when the caller needs to keep its existing job name, permissions, or execution context. Some repositories require pinned actions. Follow the caller's existing policy.
 
+Use `actions/build-image` inside existing image jobs to run the shared Buildx implementation. The caller supplies its Dockerfile, build inputs, cache, exporter, and registry authority. The action returns the BuildKit image ID, digest, and metadata to the same job. Use `actions/scan-trivy` for caller-approved Trivy policies on source, archives, and registry subjects.
+
 Pass a trusted caller-owned `runner_label` to each reusable workflow. The workflow has no runner default. A caller can define the label in its own repository Actions variables and pass that value after its event and actor gate. Commons' own checks read `COMMONS_RUNNER_LABEL`. Image canaries additionally read `COMMONS_IMAGE_RUNNER_LABEL` and `COMMONS_BUILDKIT_PROFILE`.
 
 Compose the source and toolchain checks your project needs, then make candidate production depend on all required checks. Separate runners or container test targets can be used for application-specific browser, database, and integration checks. A read-only caller can finish after building and scanning an offline candidate.

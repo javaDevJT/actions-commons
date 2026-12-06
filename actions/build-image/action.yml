@@ -1,0 +1,122 @@
+name: Build image with Buildx
+description: Run the shared pinned image build and preserve its output identities in the caller job.
+inputs:
+  context:
+    description: Build context path, or empty to use the event Git context.
+    required: false
+  file:
+    description: Dockerfile path within the selected context.
+    required: false
+  target:
+    description: Named Dockerfile stage, or empty for the final stage.
+    required: false
+  platforms:
+    description: Requested build platforms.
+    required: false
+  outputs:
+    description: BuildKit exporters for the candidate, such as a local archive or immutable registry digest.
+    required: false
+  tags:
+    description: Candidate image names or tags approved by the caller.
+    required: false
+  build-args:
+    description: Dockerfile build arguments.
+    required: false
+  build-contexts:
+    description: Additional named BuildKit contexts.
+    required: false
+  labels:
+    description: OCI image labels.
+    required: false
+  annotations:
+    description: OCI annotations.
+    required: false
+  builder:
+    description: Existing Buildx builder, or empty for the current builder.
+    required: false
+  cache-from:
+    description: Caller-selected BuildKit cache sources.
+    required: false
+  cache-to:
+    description: Caller-selected BuildKit cache exports.
+    required: false
+  no-cache-filters:
+    description: Dockerfile stages excluded from cached execution.
+    required: false
+  no-cache:
+    description: Disable BuildKit reuse for this invocation.
+    required: false
+    default: 'false'
+  pull:
+    description: Refresh base images before building.
+    required: false
+    default: 'false'
+  load:
+    description: Load the resulting image into the configured engine.
+    required: false
+    default: 'false'
+  push:
+    description: Use the registry exporter when the caller has authorized staging or publication.
+    required: false
+    default: 'false'
+  provenance:
+    description: BuildKit provenance attestation setting.
+    required: false
+  sbom:
+    description: BuildKit SBOM attestation setting.
+    required: false
+  secret-envs:
+    description: BuildKit secret IDs mapped to explicitly supplied caller environment variables.
+    required: false
+  secret-files:
+    description: BuildKit secret IDs mapped to explicitly supplied caller files.
+    required: false
+  github-token:
+    description: Caller GitHub token for a Git source context.
+    required: false
+    default: ${{ github.token }}
+  progress:
+    description: Optional BuildKit progress format, such as plain.
+    required: false
+outputs:
+  imageid:
+    description: Image ID returned by BuildKit.
+    value: ${{ steps.build.outputs.imageid }}
+  digest:
+    description: Built image or OCI index digest.
+    value: ${{ steps.build.outputs.digest }}
+  metadata:
+    description: BuildKit metadata returned by the pinned Buildx action.
+    value: ${{ steps.build.outputs.metadata }}
+runs:
+  using: composite
+  steps:
+    - id: build
+      name: Execute the caller-selected BuildKit build
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      env:
+        BUILDKIT_PROGRESS: ${{ inputs.progress || env.BUILDKIT_PROGRESS }}
+      with:
+        context: ${{ inputs.context }}
+        file: ${{ inputs.file }}
+        target: ${{ inputs.target }}
+        platforms: ${{ inputs.platforms }}
+        outputs: ${{ inputs.outputs }}
+        tags: ${{ inputs.tags }}
+        build-args: ${{ inputs.build-args }}
+        build-contexts: ${{ inputs.build-contexts }}
+        labels: ${{ inputs.labels }}
+        annotations: ${{ inputs.annotations }}
+        builder: ${{ inputs.builder }}
+        cache-from: ${{ inputs.cache-from }}
+        cache-to: ${{ inputs.cache-to }}
+        no-cache-filters: ${{ inputs.no-cache-filters }}
+        no-cache: ${{ inputs.no-cache }}
+        pull: ${{ inputs.pull }}
+        load: ${{ inputs.load }}
+        push: ${{ inputs.push }}
+        provenance: ${{ inputs.provenance }}
+        sbom: ${{ inputs.sbom }}
+        secret-envs: ${{ inputs.secret-envs }}
+        secret-files: ${{ inputs.secret-files }}
+        github-token: ${{ inputs.github-token }}
