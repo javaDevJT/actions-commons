@@ -13,6 +13,8 @@ validate() {
 
   case "$SECURITY_PROFILE" in
     anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2|\
+    anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day|\
+    anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification|\
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2|\
     anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1) ;;
     *) error "Unsupported fixed container-security profile" ;;
@@ -31,6 +33,9 @@ validate() {
       : "${SECURITY_IMAGE:?}" "${SECURITY_PLATFORMS:?}" "${SECURITY_ARTIFACT_NAME:?}"
       [[ "$SECURITY_ARTIFACT_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || \
         error "artifact-name must be a safe 1-128 character suffix"
+      if [[ -n "${SECURITY_REPORT_REVISION:-}" && ! "$SECURITY_REPORT_REVISION" =~ ^[a-f0-9]{40}$ ]]; then
+        error "revision must be an exact 40-character source SHA"
+      fi
       ;;
     publish)
       : "${SECURITY_IMAGE:?}"
@@ -126,7 +131,7 @@ scan() {
   [[ "$failed" == 0 ]] || exit 1
 }
 
-minimize() {
+minimize_standard() {
   : "${SECURITY_REPORT_DIRECTORY:?}" "${SECURITY_PLATFORMS:?}" \
     "${SECURITY_IMAGE:?}" "${SECURITY_ACTION_PATH:?}" "${GITHUB_OUTPUT:?}"
   platforms=()
@@ -153,6 +158,56 @@ minimize() {
     --image "$SECURITY_IMAGE" --platform "$SECURITY_PLATFORMS")
   "${args[@]}"
   echo "available=true" >> "$GITHUB_OUTPUT"
+}
+
+minimize_qualification() {
+  : "${SECURITY_REPORT_DIRECTORY:?}" "${SECURITY_IMAGE:?}" \
+    "${SECURITY_ARTIFACT_NAME:?}" "${SECURITY_REPORT_REVISION:?}" \
+    "${SECURITY_ACTION_PATH:?}" "${GITHUB_REPOSITORY:?}"
+
+  if [[ -n "${QUAL_LOG_PATH:-}" ]]; then
+    gate_status=UNAVAILABLE
+    if [[ -s "$SECURITY_REPORT_DIRECTORY/gate.txt" ]]; then
+      if grep -q ' FAIL' "$SECURITY_REPORT_DIRECTORY/gate.txt"; then
+        gate_status=FAIL
+      else
+        gate_status=PASS
+      fi
+    fi
+    printf '%s\n' \
+      "QUAL_SECURITY_GATE_$gate_status phase=$QUAL_PHASE run=$GITHUB_RUN_ID trial=$QUAL_TRIAL_ID slot=$QUAL_SLOT build=${SECURITY_REPORT_DIRECTORY##*/} image=$SECURITY_IMAGE source_sha=$SECURITY_REPORT_REVISION" \
+      | tee -a "$QUAL_LOG_PATH"
+  fi
+
+  mkdir -p "$RUNNER_TEMP"
+  minimized_report="$RUNNER_TEMP/security-high-critical-${SECURITY_ARTIFACT_NAME}.min.json"
+  shopt -s nullglob
+  reports=("$SECURITY_REPORT_DIRECTORY"/*.grype.json)
+  if ((${#reports[@]} == 0)); then
+    echo "No Grype JSON report is available for minimization"
+    return 0
+  fi
+
+  args=(python3 "$SECURITY_ACTION_PATH/minimize-security-reports.py"
+    --output "$minimized_report"
+    --repository "$GITHUB_REPOSITORY"
+    --revision "$SECURITY_REPORT_REVISION")
+  for report in "${reports[@]}"; do args+=(--input "$report"); done
+  "${args[@]}"
+}
+
+minimize() {
+  case "${SECURITY_PROFILE:-}" in
+    anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification)
+      minimize_qualification
+      ;;
+    anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day)
+      error "The full-report profile does not minimize reports"
+      ;;
+    *)
+      minimize_standard
+      ;;
+  esac
 }
 
 publish() {

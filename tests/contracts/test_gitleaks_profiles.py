@@ -104,6 +104,21 @@ class GitleaksProfileTests(unittest.TestCase):
     def capture_json(self):
         return json.loads(self.capture.read_text())
 
+    def test_action_exposes_fixed_policy_and_gate_inputs(self):
+        action = (ROOT / "actions" / "gitleaks" / "action.yml").read_text()
+        self.assertIn("policy_profile:", action)
+        self.assertIn("default: all-history", action)
+        self.assertIn("findings_gate:", action)
+        self.assertIn("default: report", action)
+        self.assertIn("FINDINGS_GATE: ${{ inputs.findings_gate }}", action)
+        self.assertIn('"$FINDINGS_GATE"', action)
+
+    def test_arbitrary_policy_profile_is_rejected(self):
+        result = self.run_scan("$(touch should-not-run)")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unsupported Gitleaks policy profile", result.stderr)
+        self.assertFalse(self.capture.exists())
+
     def test_history_profiles_keep_distinct_git_ref_scopes(self):
         self.init_repo()
         (self.source / "sample.txt").write_text("fixture\n")
@@ -176,6 +191,7 @@ class GitleaksProfileTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("--exit-code=1", self.capture_json()["args"])
+        self.assertIn("Gitleaks finding rule=fixture-rule file=sample.txt line=?", result.stdout)
 
     def test_report_findings_gate_leaves_outcome_for_sanitizer(self):
         self.init_repo()
