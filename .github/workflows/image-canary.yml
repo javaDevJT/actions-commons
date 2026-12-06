@@ -139,3 +139,9 @@ jobs:
           scanners: vuln
           severity: HIGH,CRITICAL
           exit-code: '1'
+      - name: Verify the runner Docker archive scan contract
+        uses: ./actions/scan-runner-image
+        with:
+          archive: ${{ runner.temp }}/fixture.docker.tar
+      - name: Require the runner SBOM and vulnerability report
+        run: test -s security/sbom.json && test -s security/grype.json

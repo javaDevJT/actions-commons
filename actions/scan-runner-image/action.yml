@@ -1,0 +1,73 @@
+name: Scan a TrueNAS runner image with Syft and Grype
+description: Generate the runner CI SBOM and apply its existing Grype severity gate.
+inputs:
+  archive:
+    description: Docker image archive produced by the runner CI image job.
+    required: true
+  report_findings:
+    description: >-
+      Report Grype findings without failing only for the protected runner's explicit
+      same-repository manual workflow input. Scanner errors remain fatal.
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Install Syft
+      id: syft
+      uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      with:
+        syft-version: v1.54.0
+
+    - name: Install Grype
+      id: grype
+      uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      with:
+        grype-version: v0.118.0
+        cache-db: false
+
+    - name: Generate SBOM and scan for vulnerabilities
+      shell: bash
+      env:
+        SYFT: ${{ steps.syft.outputs.cmd }}
+        SYFT_GOLANG_CAPTURE_SYMBOLS: all
+        GRYPE: ${{ steps.grype.outputs.cmd }}
+        IMAGE_ARCHIVE: ${{ inputs.archive }}
+        BYPASS_IMAGE_SCAN_FAILURES: ${{ inputs.report_findings }}
+        CALLER_REPOSITORY: ${{ github.repository }}
+        CALLER_EVENT_NAME: ${{ github.event_name }}
+        CALLER_DISPATCH_INPUT: ${{ github.event.inputs.bypass_image_scan_failures || 'false' }}
+      run: |
+        set -euo pipefail
+        if [[ ! -x "$SYFT" || ! -x "$GRYPE" ]]; then
+          echo '::error::The pinned Syft or Grype executable is unavailable.'
+          exit 1
+        fi
+        if [[ ! -f "$IMAGE_ARCHIVE" || -L "$IMAGE_ARCHIVE" ]]; then
+          echo '::error::The runner image archive is missing or is not a regular file.'
+          exit 1
+        fi
+
+        severity_gate=(--fail-on high)
+        case "$BYPASS_IMAGE_SCAN_FAILURES" in
+          true)
+            if [[ "$CALLER_REPOSITORY" != 'javaDevJT/truenas-docker-actions-runner' ||
+                  "$CALLER_EVENT_NAME" != 'workflow_dispatch' ||
+                  "$CALLER_DISPATCH_INPUT" != 'true' ]]; then
+              echo '::error::Report-only Grype findings are restricted to the runner repository manual bypass input.'
+              exit 1
+            fi
+            severity_gate=()
+            echo '::warning::Grype findings are report-only for this manual run.'
+            echo 'Grype findings are report-only for this manual run.' >> "$GITHUB_STEP_SUMMARY"
+            ;;
+          false) ;;
+          *)
+            echo '::error::report_findings must be true or false.'
+            exit 1
+            ;;
+        esac
+
+        mkdir security
+        "$SYFT" "docker-archive:$IMAGE_ARCHIVE" -o syft-json=security/sbom.json
+        "$GRYPE" sbom:security/sbom.json "${severity_gate[@]}" -o json --file security/grype.json
