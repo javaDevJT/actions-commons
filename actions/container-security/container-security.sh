@@ -16,7 +16,11 @@ validate() {
     anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day|\
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification|\
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2|\
+    anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized|\
     anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1) ;;
+    anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-caller-retention)
+      [[ "$SECURITY_PHASE" == scan ]] || error "Caller-retained reporting is supported only for scans"
+      ;;
     *) error "Unsupported fixed container-security profile" ;;
   esac
 
@@ -33,6 +37,10 @@ validate() {
       : "${SECURITY_IMAGE:?}" "${SECURITY_PLATFORMS:?}" "${SECURITY_ARTIFACT_NAME:?}"
       [[ "$SECURITY_ARTIFACT_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || \
         error "artifact-name must be a safe 1-128 character suffix"
+      if [[ "$SECURITY_PROFILE" == anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized ]]; then
+        [[ "$SECURITY_ARTIFACT_NAME" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || \
+          error "The scan purpose must be a lowercase 1-64 character suffix"
+      fi
       if [[ -n "${SECURITY_REPORT_REVISION:-}" && ! "$SECURITY_REPORT_REVISION" =~ ^[a-f0-9]{40}$ ]]; then
         error "revision must be an exact 40-character source SHA"
       fi
@@ -179,11 +187,22 @@ minimize_qualification() {
       | tee -a "$QUAL_LOG_PATH"
   fi
 
+  minimize_available_reports warn
+}
+
+minimize_available_reports() {
+  : "${SECURITY_REPORT_DIRECTORY:?}" "${SECURITY_ARTIFACT_NAME:?}" \
+    "${SECURITY_REPORT_REVISION:?}" "${SECURITY_ACTION_PATH:?}" "${GITHUB_REPOSITORY:?}"
+  [[ "$SECURITY_ARTIFACT_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || \
+    error "artifact-name must be a safe 1-128 character suffix"
   mkdir -p "$RUNNER_TEMP"
   minimized_report="$RUNNER_TEMP/security-high-critical-${SECURITY_ARTIFACT_NAME}.min.json"
   shopt -s nullglob
   reports=("$SECURITY_REPORT_DIRECTORY"/*.grype.json)
   if ((${#reports[@]} == 0)); then
+    if [[ "$1" == require ]]; then
+      error "No Grype JSON report is available for minimization"
+    fi
     echo "No Grype JSON report is available for minimization"
     return 0
   fi
@@ -201,8 +220,16 @@ minimize() {
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification)
       minimize_qualification
       ;;
+    anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized)
+      [[ "${SECURITY_ARTIFACT_NAME:-}" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || \
+        error "The scan purpose must be a lowercase 1-64 character suffix"
+      minimize_available_reports require
+      ;;
     anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day)
       error "The full-report profile does not minimize reports"
+      ;;
+    anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-caller-retention)
+      error "The caller retains reports for this profile"
       ;;
     *)
       minimize_standard

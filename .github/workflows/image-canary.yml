@@ -67,7 +67,7 @@ jobs:
     name: Verify offline candidate
     needs: [candidate]
     runs-on: ${{ vars.COMMONS_RUNNER_LABEL }}
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -96,6 +96,20 @@ jobs:
           platforms: linux/amd64,linux/arm64
           report-directory: ${{ runner.temp }}/legacy-container-security
           artifact-name: fixture-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Unpack the verified OCI fixture for a layout scan
+        run: |
+          mkdir -p "$RUNNER_TEMP/verified-fixture-layout"
+          tar --extract --file "$RUNNER_TEMP/candidates/fixture/candidate.tar" \
+            --directory "$RUNNER_TEMP/verified-fixture-layout" --no-same-owner
+      - name: Scan the OCI layout and retain the purpose-named findings
+        uses: ./actions/container-security
+        with:
+          phase: scan
+          profile: anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized
+          image: oci-dir:${{ runner.temp }}/verified-fixture-layout
+          platforms: linux/amd64,linux/arm64
+          report-directory: ${{ runner.temp }}/layout-container-security
+          artifact-name: fixture-layout
   trivy-docker-archive:
     name: Build and scan Docker archive with Trivy
     needs: [source, verify-target]

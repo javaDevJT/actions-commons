@@ -7,6 +7,9 @@ inputs:
   fail_on_findings:
     description: Set true when findings must fail the check. An audit reports findings either way.
     default: 'false'
+  setup-python:
+    description: Use the shared Python setup. Set false when the caller already prepared its Python runtime.
+    default: 'true'
 outputs:
   sarif_file:
     description: Path to the private temporary SARIF file. The caller removes its directory after use.
@@ -18,6 +21,7 @@ runs:
   using: composite
   steps:
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      if: ${{ inputs.setup-python == 'true' }}
       with:
         python-version: '3.14'
     - id: audit
@@ -25,11 +29,16 @@ runs:
       env:
         SOURCE_PATH: ${{ inputs.source_path }}
         FAIL_ON_FINDINGS: ${{ inputs.fail_on_findings }}
+        SETUP_PYTHON: ${{ inputs.setup-python }}
         SEMGREP_SEND_METRICS: 'off'
         PIP_NO_CACHE_DIR: '1'
       run: |
         set -euo pipefail
         umask 077
+        if [[ "$SETUP_PYTHON" != true && "$SETUP_PYTHON" != false ]]; then
+          echo '::error::setup-python must be true or false'
+          exit 1
+        fi
         gate=()
         case "$FAIL_ON_FINDINGS" in
           true) gate+=(--error) ;;
