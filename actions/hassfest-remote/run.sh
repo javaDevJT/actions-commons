@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+: "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE must be set by GitHub Actions}"
+: "${RUNNER_TEMP:?RUNNER_TEMP must be set by GitHub Actions}"
+: "${TRUSTED_ADAPTER_PATH:?adapter-path is required}"
+
+workspace="$(realpath -e -- "$GITHUB_WORKSPACE")"
+if [[ "$TRUSTED_ADAPTER_PATH" == /* ||
+      "$TRUSTED_ADAPTER_PATH" == *$'\n'* ||
+      "$TRUSTED_ADAPTER_PATH" == *$'\r'* ]]; then
+  echo '::error::adapter-path must be a workspace-relative path.'
+  exit 1
+fi
+case "/$TRUSTED_ADAPTER_PATH/" in
+  */../*)
+    echo '::error::adapter-path must not escape the workspace.'
+    exit 1
+    ;;
+esac
+
+adapter="$(realpath -e -- "$workspace/$TRUSTED_ADAPTER_PATH")"
+case "$adapter" in
+  "$workspace"/*) ;;
+  *)
+    echo '::error::adapter-path must resolve inside the workspace.'
+    exit 1
+    ;;
+esac
+[[ -d "$adapter" ]] || {
+  echo '::error::The trusted Hassfest adapter checkout is not a directory.'
+  exit 1
+}
+
+script_dir="$adapter/.github/scripts"
+dockerfile="$script_dir/hassfest-remote-validator.Dockerfile"
+preparer="$script_dir/prepare_hassfest_context.py"
+for required_file in "$dockerfile" "$preparer"; do
+  [[ -f "$required_file" && ! -L "$required_file" && -r "$required_file" ]] || {
+    echo "::error::Required trusted Hassfest adapter file is missing or unsafe: $required_file"
+    exit 1
+  }
+done
+command -v docker >/dev/null 2>&1 || {
+  echo '::error::Hassfest requires the Docker CLI with the caller-configured private Buildx builder.'
+  exit 1
+}
+command -v python3 >/dev/null 2>&1 || {
+  echo '::error::Hassfest context preparation requires Python 3.'
+  exit 1
+}
+
+adapter_tmp="$(mktemp -d "$RUNNER_TEMP/hassfest-vendor.XXXXXX")"
+cleanup_hassfest_vendor() {
+  rm -rf -- "$adapter_tmp"
+}
+trap cleanup_hassfest_vendor EXIT
+
+mkdir -p "$adapter_tmp/context"
+cp -- "$dockerfile" "$adapter_tmp/context/Dockerfile"
+cat > "$adapter_tmp/context/.dockerignore" <<'EOF'
+*
+!Dockerfile
+!.dockerignore
+EOF
+
+python3 "$preparer" "$workspace" "$adapter_tmp"
+
+docker buildx build \
+  --file "$adapter_tmp/context/Dockerfile" \
+  --target result \
+  --platform linux/amd64 \
+  --no-cache \
+  --pull \
+  --progress plain \
+  --build-context "hassfest-workspace=$adapter_tmp/workspace" \
+  --build-context "hassfest-arguments=$adapter_tmp/arguments" \
+  --output "type=local,dest=$adapter_tmp/result" \
+  "$adapter_tmp/context"
+
+[[ -f "$adapter_tmp/result/validator.log" && -f "$adapter_tmp/result/exit-code" ]] || {
+  echo '::error::BuildKit completed without the Hassfest result files.'
+  exit 1
+}
+cat "$adapter_tmp/result/validator.log"
+status="$(cat "$adapter_tmp/result/exit-code")"
+[[ "$status" =~ ^[0-9]{1,3}$ ]] && ((status <= 255)) || {
+  echo "::error::BuildKit returned an invalid Hassfest exit code: $status"
+  exit 1
+}
+exit "$status"

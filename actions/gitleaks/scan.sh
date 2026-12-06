@@ -189,6 +189,19 @@ case "$policy_profile" in
           policy_commit=$before_sha
         fi
         ;;
+      schedule|workflow_dispatch)
+        enrollment_commit=${ENROLLMENT_COMMIT:-}
+        if [[ -n "$enrollment_commit" ]]; then
+          [[ "$enrollment_commit" =~ $sha_pattern ]] ||
+            fail 'The Gitleaks enrollment commit is invalid.'
+          git -C "$source_dir" cat-file -e "$enrollment_commit^{commit}" 2>/dev/null ||
+            fail 'The Gitleaks enrollment commit is unavailable.'
+          git -C "$source_dir" merge-base --is-ancestor "$enrollment_commit" "$head" ||
+            fail 'The source does not descend from Gitleaks enrollment.'
+          range="$enrollment_commit..$head"
+          policy_commit=$enrollment_commit
+        fi
+        ;;
     esac
 
     if ! git -C "$source_dir" show "$policy_commit:.gitleaks.toml" > "$scan_dir/config.toml" 2>/dev/null; then

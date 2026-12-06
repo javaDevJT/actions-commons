@@ -8,6 +8,8 @@ Use a `workflow_call` job at `javaDevJT/actions-commons/.github/workflows/<workf
 
 Use `actions/build-image` inside existing image jobs to run the shared Buildx implementation. The caller supplies its Dockerfile, build inputs, cache, exporter, and registry authority. The action returns the BuildKit image ID, digest, and metadata to the same job. Use `actions/scan-trivy` for caller-approved Trivy policies on source, archives, and registry subjects.
 
+Use `actions/hassfest-remote` when Hassfest must run through the caller's private BuildKit builder. The caller checks out its trusted adapter and registers its problem matcher; the action invokes the adapter's context preparer and pinned validator using a minimized workspace context and local result export.
+
 Use `actions/build-image-cli` when publication or recovery consumes BuildKit's local metadata file and plaintext build log. Set up the caller's builder first. The action preserves a failed build's exit status when saving diagnostics.
 
 Pass a trusted caller-owned `runner_label` to each reusable workflow. The workflow has no runner default. A caller can define the label in its own repository Actions variables and pass that value after its event and actor gate. Commons' own checks read `COMMONS_RUNNER_LABEL`. Image canaries additionally read `COMMONS_IMAGE_RUNNER_LABEL` and `COMMONS_BUILDKIT_PROFILE`.
@@ -17,6 +19,8 @@ Compose the source and toolchain checks your project needs, then make candidate 
 Use `scan-source.yml` for a Gitleaks gate and `audit-semgrep.yml` for a read-only Semgrep audit, including Dependabot runs. Set `fail_on_findings` when Semgrep findings must block candidate production. Call `publish-semgrep-sarif.yml` from an authorized job with `security-events: write` to submit an audit to GitHub Code Scanning. It accepts same-repository pull requests to the default branch and trusted default-branch events. Both paths remove their local scanner and report files after use.
 
 Call `actions/gitleaks` with `findings_gate: step` inside an existing required secrets check. Choose the policy profile that matches the caller's history, event range and trusted exclusions. The Bandit and govulncheck actions run the caller's pinned version using its existing language runtime.
+
+Quarterback's trusted build uses `actions/scan-quarterback-gitleaks` with its checksum-verified private-tools binary, source policy, and raw report destination. Its existing report sanitizer still controls the retained evidence.
 
 Use `actions/container-security` with `phase: scan` to preserve an existing Syft SBOM, required Grype gate and minimized security artifact in the caller job. Select the fixed tool bundle that matches the caller's evidence contract. The `prepare` and `publish` phases accept the caller's destination and previously scanned digest. The caller authorizes publication and controls when that phase can run.
 

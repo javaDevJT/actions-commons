@@ -69,6 +69,7 @@ class GitleaksProfileTests(unittest.TestCase):
         scan_head="",
         base="",
         before="",
+        enrollment_commit="",
         findings_gate="report",
         findings=False,
     ):
@@ -83,6 +84,7 @@ class GitleaksProfileTests(unittest.TestCase):
                 "SCAN_HEAD_SHA": scan_head,
                 "PR_BASE_SHA": base,
                 "PUSH_BEFORE_SHA": before,
+                "ENROLLMENT_COMMIT": enrollment_commit,
                 "SCANNER_FINDINGS": "true" if findings else "false",
             }
         )
@@ -108,6 +110,8 @@ class GitleaksProfileTests(unittest.TestCase):
         action = (ROOT / "actions" / "gitleaks" / "action.yml").read_text()
         self.assertIn("policy_profile:", action)
         self.assertIn("default: all-history", action)
+        self.assertIn("enrollment_commit:", action)
+        self.assertIn("ENROLLMENT_COMMIT: ${{ inputs.enrollment_commit }}", action)
         self.assertIn("findings_gate:", action)
         self.assertIn("default: report", action)
         self.assertIn("FINDINGS_GATE: ${{ inputs.findings_gate }}", action)
@@ -137,6 +141,8 @@ class GitleaksProfileTests(unittest.TestCase):
 
     def test_event_range_uses_trusted_base_policy_and_merge_base(self):
         self.init_repo()
+        (self.source / "sample.txt").write_text("before enrollment\n")
+        enrollment = self.commit_all("enrollment")
         (self.source / ".gitleaks.toml").write_text("# base policy\n[extend]\nuseDefault = true\n")
         (self.source / ".gitleaksignore").write_text("base-ignore-token\n")
         (self.source / "sample.txt").write_text("before\n")
@@ -147,16 +153,108 @@ class GitleaksProfileTests(unittest.TestCase):
         head = self.commit_all("head")
 
         result = self.run_scan(
-            "event-range", event="pull_request", scan_head=head, base=base
+            "event-range",
+            event="pull_request",
+            scan_head=head,
+            base=base,
+            enrollment_commit=enrollment,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         record = self.capture_json()
         self.assertIn(f"--log-opts=--full-history -m {base}..{head}", record["args"])
+        self.assertNotIn(f"--log-opts=--full-history -m {enrollment}..{head}", record["args"])
         self.assertIn("# base policy", record["config"])
         self.assertNotIn("# head policy", record["config"])
         self.assertEqual(record["ignore"], "base-ignore-token\n")
         self.assertIn("--ignore-gitleaks-allow", record["args"])
         self.assertIn("--exit-code=0", record["args"])
+
+    def test_enrollment_commit_scans_only_new_history_for_schedule_and_dispatch(self):
+        self.init_repo()
+        (self.source / ".gitleaks.toml").write_text("# enrollment policy\n[extend]\nuseDefault = true\n")
+        (self.source / ".gitleaksignore").write_text("enrollment-ignore-token\n")
+        (self.source / "sample.txt").write_text("enrolled\n")
+        enrollment = self.commit_all("enrollment")
+        (self.source / ".gitleaks.toml").write_text("# current policy\n[extend]\nuseDefault = true\n")
+        (self.source / ".gitleaksignore").write_text("current-ignore-token\n")
+        (self.source / "sample.txt").write_text("new history\n")
+        head = self.commit_all("new history")
+
+        for event in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                result = self.run_scan(
+                    "event-range",
+                    event=event,
+                    scan_head=head,
+                    enrollment_commit=enrollment,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                record = self.capture_json()
+                self.assertIn(f"--log-opts=--full-history -m {enrollment}..{head}", record["args"])
+                self.assertIn("# enrollment policy", record["config"])
+                self.assertNotIn("# current policy", record["config"])
+                self.assertEqual(record["ignore"], "enrollment-ignore-token\n")
+
+    def test_event_range_without_enrollment_keeps_existing_snapshot_behavior(self):
+        self.init_repo()
+        (self.source / ".gitleaks.toml").write_text("# current policy\n[extend]\nuseDefault = true\n")
+        (self.source / "sample.txt").write_text("fixture\n")
+        head = self.commit_all("head")
+        result = self.run_scan("event-range", event="schedule", scan_head=head)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = self.capture_json()
+        self.assertIn("dir", record["args"])
+        self.assertFalse(any(arg.startswith("--log-opts=") for arg in record["args"]))
+        self.assertIn("# current policy", record["config"])
+
+    def test_enrollment_commit_must_be_valid_and_ancestor_for_schedule_and_dispatch(self):
+        self.init_repo()
+        (self.source / "sample.txt").write_text("base\n")
+        enrollment = self.commit_all("enrollment")
+        self.git("checkout", "-b", "unrelated")
+        (self.source / "sample.txt").write_text("unrelated\n")
+        unrelated = self.commit_all("unrelated history")
+        self.git("checkout", "main")
+        (self.source / "sample.txt").write_text("main head\n")
+        head = self.commit_all("main head")
+
+        for event in ("schedule", "workflow_dispatch"):
+            for commit, expected_error in (
+                ("not-a-commit", "enrollment commit is invalid"),
+                ("f" * 40, "enrollment commit is unavailable"),
+                (unrelated, "does not descend from Gitleaks enrollment"),
+            ):
+                with self.subTest(event=event, commit=commit):
+                    result = self.run_scan(
+                        "event-range",
+                        event=event,
+                        scan_head=head,
+                        enrollment_commit=commit,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(expected_error, result.stderr)
+                    self.assertFalse(self.capture.exists())
+
+    def test_enrollment_input_does_not_override_pull_request_or_push_ranges(self):
+        self.init_repo()
+        (self.source / "sample.txt").write_text("initial\n")
+        enrollment = self.commit_all("enrollment")
+        (self.source / "sample.txt").write_text("before push\n")
+        before = self.commit_all("before push")
+        (self.source / "sample.txt").write_text("pushed head\n")
+        head = self.commit_all("push head")
+
+        result = self.run_scan(
+            "event-range",
+            event="push",
+            scan_head=head,
+            before=before,
+            enrollment_commit=enrollment,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = self.capture_json()["args"]
+        self.assertIn(f"--log-opts=--full-history -m {before}..{head}", args)
+        self.assertNotIn(f"--log-opts=--full-history -m {enrollment}..{head}", args)
 
     def test_website_snapshot_exception_requires_exact_file_fingerprint(self):
         self.init_repo()

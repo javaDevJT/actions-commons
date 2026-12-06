@@ -1,0 +1,14 @@
+name: Run remote Hassfest validation
+description: Prepare an allowlisted Hassfest context from a trusted adapter checkout and run the pinned validator through private BuildKit.
+inputs:
+  adapter-path:
+    description: Workspace-relative path to the trusted adapter checkout.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Prepare and run remote Hassfest
+      shell: bash
+      env:
+        TRUSTED_ADAPTER_PATH: ${{ inputs['adapter-path'] }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
