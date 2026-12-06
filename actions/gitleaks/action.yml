@@ -1,5 +1,5 @@
 name: Gitleaks source scan
-description: Install checksum-pinned Gitleaks and scan all Git history with secret redaction.
+description: Install checksum-pinned Gitleaks and scan caller source with a fixed policy profile.
 inputs:
   source_path:
     description: Path to the caller source checkout, relative to GITHUB_WORKSPACE.
@@ -7,6 +7,18 @@ inputs:
   report_path:
     description: Absolute path under RUNNER_TEMP for the temporary raw JSON report.
     required: true
+  policy_profile:
+    description: >-
+      Fixed scan policy: all-history, gitleaks-default, event-range, or
+      website-snapshot. Repository policy files stay in the caller checkout.
+    required: false
+    default: all-history
+  findings_gate:
+    description: >-
+      Use the Commons sanitized-report gate, or fail this scan step directly when
+      Gitleaks finds secrets.
+    required: false
+    default: report
 outputs:
   report_path:
     description: Path to the raw Gitleaks JSON report; sanitize it before publishing.
@@ -15,29 +27,20 @@ runs:
   using: composite
   steps:
     - id: scan
-      name: Install pinned Gitleaks and scan all Git history
+      name: Install pinned Gitleaks and scan caller source
       shell: bash
       env:
         SOURCE_PATH: ${{ inputs.source_path }}
         REPORT_PATH: ${{ inputs.report_path }}
+        POLICY_PROFILE: ${{ inputs.policy_profile }}
+        FINDINGS_GATE: ${{ inputs.findings_gate }}
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        SCAN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || github.sha }}
+        PUSH_BEFORE_SHA: ${{ github.event.before }}
       run: |
         set -euo pipefail
         umask 077
-
-        case "$SOURCE_PATH" in
-          /*) source_dir="$SOURCE_PATH" ;;
-          *) source_dir="$GITHUB_WORKSPACE/$SOURCE_PATH" ;;
-        esac
-        [[ -d "$source_dir" ]] || { echo '::error::Gitleaks source directory is missing'; exit 1; }
-        git -C "$source_dir" rev-parse --is-inside-work-tree >/dev/null
-
-        case "$REPORT_PATH" in
-          "$RUNNER_TEMP"/*) ;;
-          *) echo '::error::Gitleaks report must be written under RUNNER_TEMP'; exit 1 ;;
-        esac
-        mkdir -p -- "$(dirname -- "$REPORT_PATH")"
-        : > "$REPORT_PATH"
-        printf 'report_path=%s\n' "$REPORT_PATH" >> "$GITHUB_OUTPUT"
 
         scanner_dir=$(mktemp -d "$RUNNER_TEMP/gitleaks.XXXXXXXX")
         trap 'rm -rf -- "$scanner_dir"' EXIT
@@ -63,15 +66,5 @@ runs:
         tar -xzf "$scanner_dir/$archive" -C "$scanner_dir" gitleaks
 
         "$scanner_dir/gitleaks" version
-        # The caller checkout uses fetch-depth: 0. --all scans every fetched ref, including
-        # the complete history, while --exit-code=0 lets prepare-report enforce findings
-        # after writing bounded, sanitized evidence. Tool errors still fail this step.
-        "$scanner_dir/gitleaks" git \
-          --log-opts=--all \
-          --redact \
-          --no-banner \
-          --no-color \
-          --exit-code=0 \
-          --report-format=json \
-          --report-path="$REPORT_PATH" \
-          "$source_dir"
+        bash "$GITHUB_ACTION_PATH/scan.sh" \
+          "$scanner_dir/gitleaks" "$SOURCE_PATH" "$REPORT_PATH" "$POLICY_PROFILE" "$FINDINGS_GATE"

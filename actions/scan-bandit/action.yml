@@ -1,0 +1,37 @@
+name: Scan Python source with Bandit
+description: Run a pinned Bandit source audit using the caller's configured Python runtime.
+inputs:
+  version:
+    description: Exact Bandit release version.
+    required: true
+  source-path:
+    description: Directory to scan in the caller's checkout.
+    default: .
+  severity-level:
+    description: Minimum finding severity.
+    required: true
+  confidence-level:
+    description: Minimum finding confidence.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Scan Python source
+      shell: bash
+      env:
+        BANDIT_VERSION: ${{ inputs.version }}
+        SOURCE_PATH: ${{ inputs.source-path }}
+        SEVERITY_LEVEL: ${{ inputs.severity-level }}
+        CONFIDENCE_LEVEL: ${{ inputs.confidence-level }}
+      run: |
+        set -euo pipefail
+        [[ "$BANDIT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+          echo '::error::A fixed Bandit release is required'
+          exit 1
+        }
+        [[ "$SEVERITY_LEVEL" =~ ^(low|medium|high)$ && "$CONFIDENCE_LEVEL" =~ ^(low|medium|high)$ ]] || {
+          echo '::error::Bandit severity and confidence must be low, medium or high'
+          exit 1
+        }
+        python -m pip install --disable-pip-version-check "bandit==$BANDIT_VERSION"
+        python -m bandit --quiet --recursive --severity-level "$SEVERITY_LEVEL" --confidence-level "$CONFIDENCE_LEVEL" -- "$SOURCE_PATH"
