@@ -1,0 +1,55 @@
+name: Read-only Semgrep audit
+on:
+  workflow_call:
+    inputs:
+      runner_label:
+        description: Required runner label selected by the caller.
+        required: true
+        type: string
+      source_sha:
+        description: Full caller commit SHA for the audit.
+        required: true
+        type: string
+      fail_on_findings:
+        description: Fail the check on findings when the caller uses Semgrep as a required gate.
+        default: false
+        type: boolean
+jobs:
+  audit:
+    name: Semgrep audit
+    runs-on: ${{ inputs.runner_label }}
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - name: Validate exact source commit
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo '::error::Expected a full source commit'; exit 1; }
+      - name: Check out exact caller source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+      - name: Check out helpers at the resolved commons revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: actions-commons
+          persist-credentials: false
+      - id: scan
+        uses: ./actions-commons/actions/semgrep-audit
+        with:
+          source_path: ${{ github.workspace }}/source
+          fail_on_findings: ${{ inputs.fail_on_findings }}
+      - name: Remove temporary scanner files
+        if: always() && steps.scan.outputs.report_directory != ''
+        shell: bash
+        env:
+          REPORT_DIRECTORY: ${{ steps.scan.outputs.report_directory }}
+        run: |
+          [[ "$REPORT_DIRECTORY" == "$RUNNER_TEMP"/commons-semgrep.* ]] && rm -rf -- "$REPORT_DIRECTORY"

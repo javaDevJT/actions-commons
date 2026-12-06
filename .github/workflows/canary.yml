@@ -12,6 +12,12 @@ permissions:
   contents: read
 
 jobs:
+  audit-semgrep:
+    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    uses: ./.github/workflows/audit-semgrep.yml
+    with:
+      runner_label: ${{ vars.COMMONS_RUNNER_LABEL }}
+      source_sha: ${{ github.sha }}
   scan-source:
     if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
     uses: ./.github/workflows/scan-source.yml
@@ -45,3 +51,11 @@ jobs:
       package_manager: npm
       working_directory: tests/fixtures/node
       lockfile_path: package-lock.json
+  verify-maven:
+    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    uses: ./.github/workflows/verify-maven.yml
+    with:
+      source_sha: ${{ github.sha }}
+      runner_label: ${{ vars.COMMONS_RUNNER_LABEL }}
+      java_version: '17'
+      working_directory: tests/fixtures/maven

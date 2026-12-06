@@ -36,6 +36,49 @@ class WorkflowFileTests(unittest.TestCase):
                     self.assertIn("required: true", label.group(1))
                     self.assertNotIn("default:", label.group(1))
 
+    def test_composite_timeouts_are_owned_by_calling_jobs(self):
+        for path in (ROOT / "actions").glob("*/action.yml"):
+            with self.subTest(action=path.parent.name):
+                self.assertNotRegex(path.read_text(), r"(?m)^\s+timeout-minutes:")
+
+    def test_shared_build_exposes_upstream_identities_without_default_push(self):
+        build = (ROOT / "actions" / "build-image" / "action.yml").read_text()
+        self.assertRegex(build, r"(?m)^  push:\n    description: .*\n    required: false\n    default: 'false'$")
+        for output in ("imageid", "digest", "metadata"):
+            with self.subTest(output=output):
+                self.assertIn(f"value: ${{{{ steps.build.outputs.{output} }}}}", build)
+        for workflow in ("build-scan-oci.yml", "build-scan-registry.yml"):
+            content = (ROOT / ".github" / "workflows" / workflow).read_text()
+            self.assertIn("uses: ./commons/actions/build-image", content)
+
+    def test_remote_buildkit_uses_the_private_runner_tls_mount(self):
+        action = (ROOT / "actions" / "setup-private-buildkit" / "action.yml").read_text()
+        remote = action.split("- name: Connect to the fixed private BuildKit endpoint over TLS", 1)[1]
+        remote = remote.split("\n    - name:", 1)[0]
+        for setting in (
+            "if: ${{ inputs.profile == 'remote-tls' }}",
+            "cache-binary: false",
+            "driver: remote",
+            "endpoint: tcp://buildkit:1234",
+            "cacert=/run/buildkit/tls/ca.pem",
+            "cert=/run/buildkit/tls/client.pem",
+            "key=/run/buildkit/tls/client.key",
+        ):
+            with self.subTest(setting=setting):
+                self.assertIn(setting, remote)
+
+    def test_semgrep_readonly_and_sarif_permissions_are_distinct(self):
+        workflows = ROOT / ".github" / "workflows"
+        readonly = (workflows / "audit-semgrep.yml").read_text()
+        upload = (workflows / "publish-semgrep-sarif.yml").read_text()
+        self.assertNotIn("security-events:", readonly)
+        self.assertNotIn("upload-sarif@", readonly)
+        self.assertIn("fail_on_findings: ${{ inputs.fail_on_findings }}", readonly)
+        self.assertIn("security-events: write", upload)
+        self.assertIn("github.actor != 'dependabot[bot]'", upload)
+        self.assertIn("github.event.pull_request.head.repo.id == github.event.repository.id", upload)
+        self.assertIn("sha: ${{ github.sha }}", upload)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,9 +6,17 @@ Reusable GitHub Actions workflows and step actions for building, testing, scanni
 
 Use a `workflow_call` job at `javaDevJT/actions-commons/.github/workflows/<workflow>.yml@main` for a compatible standalone check. Use a step action at `javaDevJT/actions-commons/actions/<action>@main` when the caller needs to keep its existing job name, permissions, or execution context. Some repositories require pinned actions. Follow the caller's existing policy.
 
+Use `actions/build-image` inside existing image jobs to run the shared Buildx implementation. The caller supplies its Dockerfile, build inputs, cache, exporter, and registry authority. The action returns the BuildKit image ID, digest, and metadata to the same job. Use `actions/scan-trivy` for caller-approved Trivy policies on source, archives, and registry subjects.
+
+Use `actions/build-image-cli` when publication or recovery consumes BuildKit's local metadata file and plaintext build log. Set up the caller's builder first. The action preserves a failed build's exit status when saving diagnostics.
+
 Pass a trusted caller-owned `runner_label` to each reusable workflow. The workflow has no runner default. A caller can define the label in its own repository Actions variables and pass that value after its event and actor gate. Commons' own checks read `COMMONS_RUNNER_LABEL`. Image canaries additionally read `COMMONS_IMAGE_RUNNER_LABEL` and `COMMONS_BUILDKIT_PROFILE`.
 
 Compose the source and toolchain checks your project needs, then make candidate production depend on all required checks. Separate runners or container test targets can be used for application-specific browser, database, and integration checks. A read-only caller can finish after building and scanning an offline candidate.
+
+Use `scan-source.yml` for a Gitleaks gate and `audit-semgrep.yml` for a read-only Semgrep audit, including Dependabot runs. Set `fail_on_findings` when Semgrep findings must block candidate production. Call `publish-semgrep-sarif.yml` from an authorized job with `security-events: write` to submit an audit to GitHub Code Scanning. It accepts same-repository pull requests to the default branch and trusted default-branch events. Both paths remove their local scanner and report files after use.
+
+Use `artifact-cleanup.yml` with `actions: read` to observe eligible artifacts from a completed run and attempt. An authorized cleanup job may call `delete-temporary-artifacts.yml` with `actions: write`. Both use the same bounded selection and preserve candidate, security and receipt evidence.
 
 ## Release candidate contract
 

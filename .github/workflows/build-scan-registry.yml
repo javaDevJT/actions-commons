@@ -122,7 +122,7 @@ jobs:
           password: ${{ github.token }}
       - name: Stage the candidate and capture its immutable digest
         id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: ./commons/actions/build-image
         timeout-minutes: 60
         with:
           context: ${{ steps.prepare.outputs.context }}

@@ -1,0 +1,56 @@
+name: Semgrep audit and SARIF upload
+on:
+  workflow_call:
+    inputs:
+      runner_label:
+        description: Required runner label selected by the caller.
+        required: true
+        type: string
+jobs:
+  audit:
+    name: Semgrep audit and SARIF upload
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      ((github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.id == github.event.repository.id &&
+        github.event.pull_request.base.ref == github.event.repository.default_branch) ||
+       ((github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+        github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
+    runs-on: ${{ inputs.runner_label }}
+    permissions:
+      contents: read
+      security-events: write
+    timeout-minutes: 45
+    steps:
+      - name: Check out exact event source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          persist-credentials: false
+      - name: Check out helpers at the resolved commons revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: actions-commons
+          persist-credentials: false
+      - id: scan
+        uses: ./actions-commons/actions/semgrep-audit
+        with:
+          source_path: ${{ github.workspace }}/source
+      - name: Upload SARIF for the audited source
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ steps.scan.outputs.sarif_file }}
+          checkout_path: ${{ github.workspace }}/source
+          category: semgrep-security-audit
+          ref: ${{ github.ref }}
+          sha: ${{ github.sha }}
+      - name: Remove temporary scanner files
+        if: always() && steps.scan.outputs.report_directory != ''
+        shell: bash
+        env:
+          REPORT_DIRECTORY: ${{ steps.scan.outputs.report_directory }}
+        run: |
+          [[ "$REPORT_DIRECTORY" == "$RUNNER_TEMP"/commons-semgrep.* ]] && rm -rf -- "$REPORT_DIRECTORY"

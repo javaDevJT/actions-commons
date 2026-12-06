@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "actions" / "verify-candidate"))
 from verified_image import (  # noqa: E402
-    ContractError, Run, checked_subject, promote, require_release_event, validate_release,
+    ContractError, Run, checked_subject, main, promote, require_release_event, validate_release,
 )
 
 
@@ -108,8 +108,32 @@ class VerificationTests(unittest.TestCase):
 
     def test_a_late_failed_scan_blocks_the_release_set(self):
         self.candidate("frontend", {"matches": [{"vulnerability": {"severity": "High"}}]})
-        with self.assertRaisesRegex(ContractError, "blocking finding"):
-            self.verify()
+        event = self.root / "event.json"
+        event.write_text(json.dumps({"repository": {
+            "full_name": self.run_id.repository, "id": self.run_id.repository_id,
+            "default_branch": "main",
+        }}))
+        output = self.root / "output"
+        environment = {
+            "COMMONS_CANDIDATE_ROOT": str(self.root),
+            "COMMONS_RELEASE_SET": json.dumps(self.spec),
+            "COMMONS_SOURCE_SHA": self.run_id.source_sha,
+            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_EVENT_PATH": str(event),
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_REPOSITORY": self.run_id.repository,
+            "GITHUB_REPOSITORY_ID": self.run_id.repository_id,
+            "GITHUB_RUN_ID": self.run_id.run_id,
+            "GITHUB_RUN_ATTEMPT": self.run_id.run_attempt,
+            "GITHUB_SHA": self.run_id.source_sha,
+        }
+        with patch.dict("os.environ", environment, clear=True), patch("sys.argv", ["publisher", "publish"]):
+            with patch("verified_image.Registry") as registry:
+                with self.assertRaisesRegex(ContractError, "blocking finding"):
+                    main()
+                registry.assert_not_called()
+        self.assertFalse(output.exists(), "A rejected release must not emit publication evidence")
 
     def test_skipped_and_missing_scan_fail_closed(self):
         for scans in ([], [{"id": "grype", "status": "skipped"}]):

@@ -1,0 +1,90 @@
+name: Scan with Trivy
+description: Use the shared pinned Trivy action with the caller's existing scan policy.
+inputs:
+  version:
+    description: Exact Trivy release used by the caller's security policy.
+    required: false
+    default: 'v0.70.0'
+  scan-type:
+    description: Trivy scan type, such as image or fs.
+    required: false
+    default: 'image'
+  input:
+    description: Local Docker or OCI archive to scan.
+    required: false
+  image-ref:
+    description: Registry subject to scan, preferably an immutable digest.
+    required: false
+  scan-ref:
+    description: Filesystem scan path.
+    required: false
+    default: '.'
+  scanners:
+    description: Comma-separated Trivy scanner types.
+    required: false
+  format:
+    description: Trivy report format.
+    required: false
+    default: 'table'
+  output:
+    description: Report path, or empty for tool output.
+    required: false
+  severity:
+    description: Comma-separated Trivy severities retained by the scan.
+    required: false
+    default: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+  exit-code:
+    description: Exit code when findings match the caller's policy.
+    required: false
+  ignore-unfixed:
+    description: Exclude unfixed findings when the caller's policy requires it.
+    required: false
+    default: 'false'
+  list-all-pkgs:
+    description: Include the full package inventory in the report.
+    required: false
+    default: 'false'
+  timeout:
+    description: Maximum Trivy operation duration.
+    required: false
+  hide-progress:
+    description: Suppress Trivy progress bars.
+    required: false
+  cache:
+    description: Use the upstream Trivy dependency cache.
+    required: false
+    default: 'true'
+  skip-setup-trivy:
+    description: Use a caller-provisioned and verified Trivy executable.
+    required: false
+    default: 'false'
+  trivyignores:
+    description: Repository policy files for reviewed scanner exceptions.
+    required: false
+  trivy-config:
+    description: Caller-approved Trivy configuration file.
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Scan the selected archive, registry digest, or source tree
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        version: ${{ inputs.version }}
+        scan-type: ${{ inputs.scan-type }}
+        input: ${{ inputs.input }}
+        image-ref: ${{ inputs.image-ref }}
+        scan-ref: ${{ inputs.scan-ref }}
+        scanners: ${{ inputs.scanners }}
+        format: ${{ inputs.format }}
+        output: ${{ inputs.output }}
+        severity: ${{ inputs.severity }}
+        exit-code: ${{ inputs.exit-code }}
+        ignore-unfixed: ${{ inputs.ignore-unfixed }}
+        list-all-pkgs: ${{ inputs.list-all-pkgs }}
+        timeout: ${{ inputs.timeout }}
+        hide-progress: ${{ inputs.hide-progress }}
+        cache: ${{ inputs.cache }}
+        skip-setup-trivy: ${{ inputs.skip-setup-trivy }}
+        trivyignores: ${{ inputs.trivyignores }}
+        trivy-config: ${{ inputs.trivy-config }}
