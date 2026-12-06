@@ -87,11 +87,32 @@ jobs:
           source-sha: ${{ github.sha }}
           candidate-root: ${{ runner.temp }}/candidates
           release-set: '[{"component":"fixture","image":"ghcr.io/javadevjt/actions-commons-fixture","platforms":["linux/amd64","linux/arm64"]}]'
+  trivy-docker-archive:
+    name: Build and scan Docker archive with Trivy
+    needs: [source, verify-target]
+    runs-on: ${{ vars.COMMONS_IMAGE_RUNNER_LABEL }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-private-buildkit
+        with:
+          profile: ${{ vars.COMMONS_BUILDKIT_PROFILE }}
+      - name: Build the Docker archive and its metadata
+        uses: ./actions/build-image-cli
+        with:
+          context: tests/fixtures/container
+          platforms: linux/amd64
+          tags: commons-fixture:canary
+          output: type=docker,dest=${{ runner.temp }}/fixture.docker.tar
+          metadata-file: ${{ runner.temp }}/fixture-build.json
+          log-file: ${{ runner.temp }}/fixture-build.log
       - name: Exercise the Trivy archive profile with read-only permissions
         uses: ./actions/scan-trivy
         with:
           version: v0.76.1
-          input: ${{ runner.temp }}/candidates/fixture/candidate.tar
+          input: ${{ runner.temp }}/fixture.docker.tar
           scanners: vuln
           severity: HIGH,CRITICAL
           exit-code: '1'

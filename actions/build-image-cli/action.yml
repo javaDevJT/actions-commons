@@ -1,0 +1,46 @@
+name: Build an image with Buildx and retain a local log
+description: Execute a Buildx CLI build for callers that rely on the local log or metadata file.
+inputs:
+  context:
+    description: Build context in the caller's checkout.
+    default: .
+  file:
+    description: Optional Dockerfile path.
+  target:
+    description: Optional Dockerfile stage.
+  platforms:
+    description: Comma-separated target platforms.
+    required: true
+  output:
+    description: Exact caller-approved BuildKit exporter, such as cacheonly or a local archive.
+    required: true
+  tags:
+    description: Image tags, one per line.
+  labels:
+    description: OCI labels, one per line.
+  build-args:
+    description: Build arguments, one per line.
+  no-cache-filter:
+    description: Optional BuildKit no-cache filter.
+  metadata-file:
+    description: Optional destination for BuildKit metadata JSON.
+  log-file:
+    description: Optional local path for build diagnostics.
+runs:
+  using: composite
+  steps:
+    - name: Execute Buildx and keep the same build exit status
+      shell: bash
+      env:
+        BUILD_CONTEXT: ${{ inputs.context }}
+        BUILD_FILE: ${{ inputs.file }}
+        BUILD_TARGET: ${{ inputs.target }}
+        BUILD_PLATFORMS: ${{ inputs.platforms }}
+        BUILD_OUTPUT: ${{ inputs.output }}
+        BUILD_TAGS: ${{ inputs.tags }}
+        BUILD_LABELS: ${{ inputs.labels }}
+        BUILD_ARGS: ${{ inputs.build-args }}
+        BUILD_NO_CACHE_FILTER: ${{ inputs.no-cache-filter }}
+        BUILD_METADATA_FILE: ${{ inputs.metadata-file }}
+        BUILD_LOG_FILE: ${{ inputs.log-file }}
+      run: bash "$GITHUB_ACTION_PATH/build.sh"

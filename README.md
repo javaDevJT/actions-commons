@@ -8,6 +8,8 @@ Use a `workflow_call` job at `javaDevJT/actions-commons/.github/workflows/<workf
 
 Use `actions/build-image` inside existing image jobs to run the shared Buildx implementation. The caller supplies its Dockerfile, build inputs, cache, exporter, and registry authority. The action returns the BuildKit image ID, digest, and metadata to the same job. Use `actions/scan-trivy` for caller-approved Trivy policies on source, archives, and registry subjects.
 
+Use `actions/build-image-cli` when publication or recovery consumes BuildKit's local metadata file and plaintext build log. Set up the caller's builder first. The action preserves a failed build's exit status when saving diagnostics.
+
 Pass a trusted caller-owned `runner_label` to each reusable workflow. The workflow has no runner default. A caller can define the label in its own repository Actions variables and pass that value after its event and actor gate. Commons' own checks read `COMMONS_RUNNER_LABEL`. Image canaries additionally read `COMMONS_IMAGE_RUNNER_LABEL` and `COMMONS_BUILDKIT_PROFILE`.
 
 Compose the source and toolchain checks your project needs, then make candidate production depend on all required checks. Separate runners or container test targets can be used for application-specific browser, database, and integration checks. A read-only caller can finish after building and scanning an offline candidate.
