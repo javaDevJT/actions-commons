@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, 'implementation/**', 'ci/**']
+    branches: [main, 'implementation/**', 'ci/**', 'renovate/**']
   workflow_dispatch:
     inputs:
       cleanup_run_id:
@@ -22,7 +22,13 @@ concurrency:
 jobs:
   contracts:
     name: Contracts
-    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    # 29139614 is Renovate's GitHub App bot account.
+    if: >-
+      github.repository == 'javaDevJT/actions-commons' &&
+      (github.actor == github.repository_owner ||
+       (github.event_name == 'push' &&
+        startsWith(github.ref, 'refs/heads/renovate/') &&
+        github.actor_id == '29139614'))
     runs-on: ${{ vars.COMMONS_RUNNER_LABEL }}
     timeout-minutes: 12
     steps:
