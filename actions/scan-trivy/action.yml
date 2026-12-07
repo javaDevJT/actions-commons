@@ -4,6 +4,7 @@ inputs:
   version:
     description: Exact Trivy release used by the caller's security policy.
     required: false
+    # renovate: datasource=github-releases depName=aquasecurity/trivy
     default: 'v0.70.0'
   scan-type:
     description: Trivy scan type, such as image or fs.

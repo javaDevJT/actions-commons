@@ -34,6 +34,8 @@ runs:
         FAIL_ON_FINDINGS: ${{ inputs.fail_on_findings }}
         SETUP_PYTHON: ${{ inputs.setup-python }}
         SEMGREP_SEND_METRICS: 'off'
+        # renovate: datasource=pypi depName=semgrep
+        SEMGREP_VERSION: '1.179.0'
         PIP_NO_CACHE_DIR: '1'
       run: |
         set -euo pipefail
@@ -53,7 +55,7 @@ runs:
         printf 'report_directory=%s\nsarif_file=%s\n' "$report_directory" "$sarif_file" >> "$GITHUB_OUTPUT"
         python3 -m venv "$report_directory/venv"
         "$report_directory/venv/bin/python" -m pip install \
-          --disable-pip-version-check --no-cache-dir semgrep==1.179.0
+          --disable-pip-version-check --no-cache-dir "semgrep==$SEMGREP_VERSION"
         version_output=$("$report_directory/venv/bin/semgrep" --version)
         version=${version_output##* }
         if [[ ! "$version" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

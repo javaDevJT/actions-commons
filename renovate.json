@@ -6,10 +6,65 @@
   "updateNotScheduled": false,
   "automerge": true,
   "platformAutomerge": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update scanner version inputs and the Semgrep package",
+      "managerFilePatterns": [
+        "/^actions\\/(?:container-security|scan-image|scan-runner-image|scan-trivy|semgrep-audit)\\/action\\.yml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-releases|pypi) depName=(?<depName>[^\\s]+)\\r?\\n[ \\t]+(?:default|grype-version|syft-version|SEMGREP_VERSION):[ \\t]+['\"]?(?<currentValue>v?[0-9]+\\.[0-9]+\\.[0-9]+)['\"]?[ \\t]*(?:\\r?\\n|$)"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Update a scanner archive release and both architecture checksums together",
+      "managerFilePatterns": [
+        "/^actions\\/(?:gitleaks\\/release|validate-shell\\/shellcheck)\\.lock$/"
+      ],
+      "matchStrings": [
+        "(?<depName>gitleaks/gitleaks|koalaman/shellcheck) (?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+) (?<currentDigest>[0-9a-f]{64}:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "custom.github-scanner-archives",
+      "versioningTemplate": "semver-coerced",
+      "autoReplaceStringTemplate": "{{{depName}}} {{{newValue}}} {{{newDigest}}}"
+    }
+  ],
+  "customDatasources": {
+    "github-scanner-archives": {
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/{{{packageName}}}/releases?per_page=30",
+      "format": "json",
+      "transformTemplates": [
+        "$filter($, function($release) { $release.draft = false and $release.prerelease = false and $contains($release.tag_name, /^v[0-9]+\\.[0-9]+\\.[0-9]+$/) })",
+        "[$map($, function($release) { ($tag := $release.tag_name; $gitleaks := '{{{packageName}}}' = 'gitleaks/gitleaks'; $prefix := $gitleaks ? 'gitleaks_' & $substring($tag, 1) & '_linux_' : 'shellcheck-' & $tag & '.linux.'; $x64 := $prefix & ($gitleaks ? 'x64.tar.gz' : 'x86_64.tar.xz'); $arm64 := $prefix & ($gitleaks ? 'arm64.tar.gz' : 'aarch64.tar.xz'); {'version': $tag, 'x64': [$release.assets[name = $x64]], 'arm64': [$release.assets[name = $arm64]]}) })]",
+        "{\"releases\": [$[$count(x64) = 1 and $count(arm64) = 1 and $type(x64[0].digest) = 'string' and $type(arm64[0].digest) = 'string' and $contains(x64[0].digest, /^sha256:[0-9a-f]{64}$/) and $contains(arm64[0].digest, /^sha256:[0-9a-f]{64}$/)].{\"version\": version, \"digest\": $substringAfter(x64[0].digest, 'sha256:') & ':' & $substringAfter(arm64[0].digest, 'sha256:')}] }"
+      ]
+    }
+  },
   "packageRules": [
     {
       "matchManagers": ["github-actions"],
       "pinDigests": true
+    },
+    {
+      "description": "Keep downloader and uploader action versions named by container-security profiles",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": ["actions/container-security/action.yml"],
+      "matchPackageNames": ["anchore/sbom-action", "anchore/scan-action", "actions/upload-artifact"],
+      "enabled": false
+    },
+    {
+      "description": "Track the Trivy input default through the scanner custom manager",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": ["actions/scan-trivy/action.yml"],
+      "matchPackageNames": ["aquasecurity/trivy"],
+      "enabled": false
+    },
+    {
+      "matchDatasources": ["custom.github-scanner-archives"],
+      "matchUpdateTypes": ["digest"],
+      "enabled": false
     }
   ]
 }

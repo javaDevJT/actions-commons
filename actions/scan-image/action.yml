@@ -36,6 +36,7 @@ runs:
       id: grype
       uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
       with:
+        # renovate: datasource=github-releases depName=anchore/grype
         grype-version: v0.118.0
         cache-db: false
     - id: scan
