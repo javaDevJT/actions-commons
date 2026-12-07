@@ -50,3 +50,5 @@ Use `build-receipt` only after successful verified publication to emit the diges
 ## Develop and verify
 
 Run `python3 -m unittest discover -s tests/contracts -v` and validate the workflow YAML with the `Contracts` job's actionlint command. GitHub documents the resolved `job.workflow_repository` and `job.workflow_sha` properties that the pinned linter predates. Select pinned third-party action commits and exercise a compatible caller with the candidate revision before merging changes that affect its workflows.
+
+Renovate opens dependency update PRs for review and pins GitHub Actions references to commit SHAs. The repository owner reviews the proposed changes, then dispatches the **CI** workflow on the reviewed branch to run **Contracts**. Verify that the check passed on the current PR head before merging.
