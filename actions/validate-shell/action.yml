@@ -93,15 +93,20 @@ runs:
           echo "::error::validate-shell currently supports Linux runners"
           exit 1
         fi
-        version=v0.12.0
+        read -r package version checksums extra < "$GITHUB_ACTION_PATH/shellcheck.lock"
+        if [[ "$package" != koalaman/shellcheck || ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ||
+              ! "$checksums" =~ ^[0-9a-f]{64}:[0-9a-f]{64}$ || -n "$extra" ]]; then
+          echo '::error::Invalid ShellCheck release lock'
+          exit 1
+        fi
         case "$(uname -m)" in
           x86_64)
             asset_arch=x86_64
-            asset_sha256=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+            asset_sha256=${checksums%%:*}
             ;;
           aarch64|arm64)
             asset_arch=aarch64
-            asset_sha256=ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491
+            asset_sha256=${checksums#*:}
             ;;
           *)
             echo "::error::validate-shell supports Linux x86_64 and ARM64 runners"

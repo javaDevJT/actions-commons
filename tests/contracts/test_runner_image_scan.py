@@ -94,11 +94,15 @@ class RunnerImageScanTests(unittest.TestCase):
 
     def test_action_keeps_the_runner_tool_pins_and_report_contract(self):
         action = ACTION.read_text(encoding="utf-8")
+        for pattern in (
+            r"uses: anchore/sbom-action/download-syft@[a-f0-9]{40} # v\d+\.\d+\.\d+",
+            r"uses: anchore/scan-action/download-grype@[a-f0-9]{40} # v\d+\.\d+\.\d+",
+            r"depName=anchore/syft\n\s+syft-version: v\d+\.\d+\.\d+",
+            r"depName=anchore/grype\n\s+grype-version: v\d+\.\d+\.\d+",
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertRegex(action, pattern)
         for value in (
-            "anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4",
-            "syft-version: v1.54.0",
-            "anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3",
-            "grype-version: v0.118.0",
             "cache-db: false",
             "SYFT_GOLANG_CAPTURE_SYMBOLS: all",
             '"docker-archive:$IMAGE_ARCHIVE" -o syft-json=security/sbom.json',

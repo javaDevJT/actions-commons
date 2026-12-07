@@ -11,6 +11,19 @@ PROFILE = "anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized"
 
 
 class ContainerScanProfiles(unittest.TestCase):
+    def test_version_named_profiles_keep_their_action_pins(self):
+        content = (ACTION / "action.yml").read_text(encoding="utf-8")
+        for pin in (
+            "anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3",
+            "anchore/scan-action/download-grype@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2",
+            "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1",
+            "anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4",
+            "anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3",
+            "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+        ):
+            with self.subTest(pin=pin):
+                self.assertIn(pin, content)
+
     def minimize(self, workspace):
         environment = {
             **os.environ,

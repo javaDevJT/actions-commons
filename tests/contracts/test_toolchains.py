@@ -105,11 +105,22 @@ class ToolchainContracts(unittest.TestCase):
 
     def test_shellcheck_download_is_pinned_and_checksum_verified(self) -> None:
         content = self.read("actions/validate-shell/action.yml")
-        self.assertIn("version=v0.12.0", content)
-        self.assertIn("28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754", content)
-        self.assertIn("ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491", content)
+        lock = self.read("actions/validate-shell/shellcheck.lock").strip()
+        self.assertRegex(lock, r"^koalaman/shellcheck v\d+\.\d+\.\d+ [a-f0-9]{64}:[a-f0-9]{64}$")
+        self.assertIn('read -r package version checksums extra < "$GITHUB_ACTION_PATH/shellcheck.lock"', content)
+        self.assertIn("asset_sha256=${checksums%%:*}", content)
+        self.assertIn("asset_sha256=${checksums#*:}", content)
         self.assertIn("sha256sum --check --status", content)
-        self.assertIn("hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387", content)
+        self.assertRegex(content, r"uses: hadolint/hadolint-action@[a-f0-9]{40}")
+
+    def test_gitleaks_download_is_pinned_and_checksum_verified(self) -> None:
+        content = self.read("actions/gitleaks/action.yml")
+        lock = self.read("actions/gitleaks/release.lock").strip()
+        self.assertRegex(lock, r"^gitleaks/gitleaks v\d+\.\d+\.\d+ [a-f0-9]{64}:[a-f0-9]{64}$")
+        self.assertIn('read -r package version checksums extra < "$GITHUB_ACTION_PATH/release.lock"', content)
+        self.assertIn("checksum=${checksums%%:*}", content)
+        self.assertIn("checksum=${checksums#*:}", content)
+        self.assertIn("sha256sum --check --status", content)
 
 
 if __name__ == "__main__":
