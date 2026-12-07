@@ -18,7 +18,7 @@ runs:
       uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       with:
         # renovate: datasource=github-releases depName=anchore/syft
-        syft-version: v1.54.0
+        syft-version: v1.57.2
 
     - name: Install Grype
       id: grype
