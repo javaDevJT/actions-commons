@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, 'implementation/**', 'ci/**']
+    branches: [main, 'implementation/**', 'ci/**', 'renovate/**']
   workflow_dispatch:
     inputs:
       cleanup_run_id:
@@ -22,10 +22,21 @@ concurrency:
 jobs:
   contracts:
     name: Contracts
-    if: github.repository == 'javaDevJT/actions-commons' && github.actor == github.repository_owner
+    if: github.repository == 'javaDevJT/actions-commons'
     runs-on: ${{ vars.COMMONS_RUNNER_LABEL }}
     timeout-minutes: 12
     steps:
+      # Fail before checkout because GitHub treats skipped required jobs as passing.
+      # 29139614 is Renovate's GitHub App bot account.
+      - name: Require a trusted CI trigger
+        if: >-
+          ${{ github.actor != github.repository_owner &&
+              !(github.event_name == 'push' &&
+                startsWith(github.ref, 'refs/heads/renovate/') &&
+                github.actor_id == '29139614') }}
+        run: |
+          echo '::error::Contracts requires the repository owner or a push from Renovate to a Renovate branch.'
+          exit 1
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
