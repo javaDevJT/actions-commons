@@ -16,6 +16,7 @@ validate() {
     anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day|\
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification|\
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2|\
+    anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-partial-minimized|\
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-partial-minimized|\
     anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized|\
     anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1) ;;
@@ -222,6 +223,7 @@ minimize() {
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification)
       minimize_qualification
       ;;
+    anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-partial-minimized|\
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-partial-minimized|\
     anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized)
       [[ "${SECURITY_ARTIFACT_NAME:-}" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || \
