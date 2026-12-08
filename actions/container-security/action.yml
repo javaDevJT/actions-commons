@@ -13,8 +13,9 @@ inputs:
       the complete report directory for three days. The
       anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification profile
       preserves qualification gate markers and its one-day minimized report.
-      The anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized
-      and anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-partial-minimized profiles
+      The anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized,
+      anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-partial-minimized, and
+      anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-partial-minimized profiles
       retain available per-platform results under a fixed purpose.
       The anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-caller-retention
       and anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-caller-retention

@@ -10,6 +10,7 @@ ACTION = Path(__file__).resolve().parents[2] / "actions" / "container-security"
 PARTIAL_PROFILES = (
     "anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized",
     "anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-partial-minimized",
+    "anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-partial-minimized",
 )
 
 
