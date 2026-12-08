@@ -14,7 +14,8 @@ inputs:
       anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification profile
       preserves qualification gate markers and its one-day minimized report.
       The anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized
-      profile retains available per-platform results under a fixed purpose.
+      and anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-partial-minimized profiles
+      retain available per-platform results under a fixed purpose.
       The anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-caller-retention
       and anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-caller-retention
       profiles provide the scan and leave existing report retention to the caller.
@@ -63,6 +64,7 @@ runs:
   using: composite
   steps:
     - name: Validate the fixed container-security profile
+      id: validate
       shell: bash
       env:
         SECURITY_PHASE: ${{ inputs.phase }}
@@ -139,7 +141,7 @@ runs:
 
     - name: Minimize complete reports for retention
       id: minimize
-      if: ${{ always() && inputs.phase == 'scan' && inputs.profile != 'anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day' && inputs.profile != 'anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification' && inputs.profile != 'anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized' && !endsWith(inputs.profile, '-caller-retention') }}
+      if: ${{ always() && inputs.phase == 'scan' && inputs.profile != 'anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day' && inputs.profile != 'anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification' && !endsWith(inputs.profile, '-partial-minimized') && !endsWith(inputs.profile, '-caller-retention') }}
       shell: bash
       env:
         SECURITY_REPORT_DIRECTORY: ${{ inputs.report-directory }}
@@ -206,7 +208,7 @@ runs:
 
     - name: Minimize every available platform report
       id: minimize_partial
-      if: ${{ always() && inputs.phase == 'scan' && inputs.profile == 'anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized' }}
+      if: ${{ always() && inputs.phase == 'scan' && steps.validate.outcome == 'success' && endsWith(inputs.profile, '-partial-minimized') }}
       continue-on-error: true
       shell: bash
       env:
@@ -219,7 +221,7 @@ runs:
       run: bash "$SECURITY_ACTION_PATH/container-security.sh" minimize
 
     - name: Retain minimized findings for the caller's scan purpose
-      if: ${{ always() && inputs.phase == 'scan' && inputs.profile == 'anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized' && steps.minimize_partial.outcome == 'success' }}
+      if: ${{ always() && inputs.phase == 'scan' && steps.validate.outcome == 'success' && endsWith(inputs.profile, '-partial-minimized') && steps.minimize_partial.outcome == 'success' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       continue-on-error: true
       with:

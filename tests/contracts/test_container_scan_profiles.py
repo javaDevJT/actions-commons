@@ -7,7 +7,10 @@ import unittest
 
 
 ACTION = Path(__file__).resolve().parents[2] / "actions" / "container-security"
-PROFILE = "anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized"
+PARTIAL_PROFILES = (
+    "anchore-syft-0.24.3-grype-7.4.2-upload-7.0.1-partial-minimized",
+    "anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-partial-minimized",
+)
 
 
 class ContainerScanProfiles(unittest.TestCase):
@@ -48,7 +51,7 @@ class ContainerScanProfiles(unittest.TestCase):
                 ]
                 self.assertEqual(len(matches), 1)
 
-    def minimize(self, workspace):
+    def run_profile(self, workspace, profile, operation, phase="scan"):
         environment = {
             **os.environ,
             "GITHUB_REPOSITORY": "owner/repo",
@@ -56,33 +59,47 @@ class ContainerScanProfiles(unittest.TestCase):
             "SECURITY_ACTION_PATH": str(ACTION),
             "SECURITY_ARTIFACT_NAME": "release-archive",
             "SECURITY_PLATFORMS": "linux/amd64,linux/arm64",
-            "SECURITY_PROFILE": PROFILE,
+            "SECURITY_PROFILE": profile,
+            "SECURITY_PHASE": phase,
+            "SECURITY_IMAGE": "oci-dir:/tmp/candidate",
+            "SECURITY_PUBLISH": "false",
             "SECURITY_REPORT_DIRECTORY": str(workspace / "reports"),
             "SECURITY_REPORT_REVISION": "a" * 40,
         }
         return subprocess.run(
-            ["bash", str(ACTION / "container-security.sh"), "minimize"],
+            ["bash", str(ACTION / "container-security.sh"), operation],
             env=environment,
             capture_output=True,
             text=True,
             check=False,
         )
 
+    def test_partial_profiles_validate_for_prepare_and_scan(self):
+        for profile in PARTIAL_PROFILES:
+            for phase in ("prepare", "scan"):
+                with self.subTest(profile=profile, phase=phase):
+                    result = self.run_profile(
+                        Path("/tmp"), profile, "validate", phase
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_retains_the_available_platform_under_the_purpose_name(self):
-        with tempfile.TemporaryDirectory() as directory:
-            workspace = Path(directory)
-            reports = workspace / "reports"
-            reports.mkdir()
-            (reports / "linux-amd64.grype.json").write_text('{"matches": []}')
-            result = self.minimize(workspace)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            minimized = workspace / "temp" / "security-high-critical-release-archive.min.json"
-            self.assertEqual(len(json.loads(minimized.read_text())["reports"]), 1)
+        for profile in PARTIAL_PROFILES:
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                workspace = Path(directory)
+                reports = workspace / "reports"
+                reports.mkdir()
+                (reports / "linux-amd64.grype.json").write_text('{"matches": []}')
+                result = self.run_profile(workspace, profile, "minimize")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                minimized = workspace / "temp" / "security-high-critical-release-archive.min.json"
+                self.assertEqual(len(json.loads(minimized.read_text())["reports"]), 1)
 
     def test_does_not_emit_an_artifact_when_all_reports_are_missing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            workspace = Path(directory)
-            result = self.minimize(workspace)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("No Grype JSON report", result.stderr)
-            self.assertEqual(list((workspace / "temp").glob("*.json")), [])
+        for profile in PARTIAL_PROFILES:
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                workspace = Path(directory)
+                result = self.run_profile(workspace, profile, "minimize")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("No Grype JSON report", result.stderr)
+                self.assertEqual(list((workspace / "temp").glob("*.json")), [])
