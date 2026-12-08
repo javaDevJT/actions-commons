@@ -110,7 +110,7 @@ runs:
       uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
       with:
         # renovate: datasource=github-releases depName=anchore/grype
-        grype-version: v0.118.0
+        grype-version: v0.122.1
         cache-db: false
 
     - name: Install pinned Grype downloader v7.4.2
@@ -119,7 +119,7 @@ runs:
       uses: anchore/scan-action/download-grype@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
       with:
         # renovate: datasource=github-releases depName=anchore/grype
-        grype-version: v0.118.0
+        grype-version: v0.122.1
         cache-db: false
 
     - name: Scan every platform and enforce the High/Critical gate
