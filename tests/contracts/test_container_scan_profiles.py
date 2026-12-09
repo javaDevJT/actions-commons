@@ -13,6 +13,11 @@ PARTIAL_PROFILES = (
     "anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-partial-minimized",
 )
 
+QUALIFICATION_PROFILES = (
+    "anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification",
+    "anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-qualification",
+)
+
 
 class ContainerScanProfiles(unittest.TestCase):
     def test_version_named_profiles_keep_their_action_pins(self):
@@ -52,7 +57,7 @@ class ContainerScanProfiles(unittest.TestCase):
                 ]
                 self.assertEqual(len(matches), 1)
 
-    def run_profile(self, workspace, profile, operation, phase="scan"):
+    def run_profile(self, workspace, profile, operation, phase="scan", **extra_environment):
         environment = {
             **os.environ,
             "GITHUB_REPOSITORY": "owner/repo",
@@ -66,6 +71,7 @@ class ContainerScanProfiles(unittest.TestCase):
             "SECURITY_PUBLISH": "false",
             "SECURITY_REPORT_DIRECTORY": str(workspace / "reports"),
             "SECURITY_REPORT_REVISION": "a" * 40,
+            **extra_environment,
         }
         return subprocess.run(
             ["bash", str(ACTION / "container-security.sh"), operation],
@@ -104,3 +110,32 @@ class ContainerScanProfiles(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("No Grype JSON report", result.stderr)
                 self.assertEqual(list((workspace / "temp").glob("*.json")), [])
+
+    def test_qualification_profiles_record_the_gate_and_retain_available_findings(self):
+        for profile in QUALIFICATION_PROFILES:
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                workspace = Path(directory)
+                reports = workspace / "reports"
+                reports.mkdir()
+                (reports / "gate.txt").write_text("linux/amd64 PASS\n")
+                (reports / "linux-amd64.grype.json").write_text('{"matches": []}')
+                log = workspace / "qualification.log"
+
+                validated = self.run_profile(workspace, profile, "validate")
+                self.assertEqual(validated.returncode, 0, validated.stderr)
+                result = self.run_profile(
+                    workspace, profile, "minimize",
+                    QUAL_LOG_PATH=str(log),
+                    QUAL_PHASE="cold",
+                    GITHUB_RUN_ID="123",
+                    QUAL_TRIAL_ID="test-trial",
+                    QUAL_SLOT="one",
+                )
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(
+                    "QUAL_SECURITY_GATE_PASS phase=cold run=123 trial=test-trial slot=one",
+                    log.read_text(),
+                )
+                minimized = workspace / "temp" / "security-high-critical-release-archive.min.json"
+                self.assertEqual(len(json.loads(minimized.read_text())["reports"]), 1)

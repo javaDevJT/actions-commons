@@ -14,6 +14,7 @@ validate() {
   case "$SECURITY_PROFILE" in
     anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2|\
     anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-full-3-day|\
+    anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-qualification|\
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification|\
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2|\
     anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-partial-minimized|\
@@ -220,6 +221,7 @@ minimize_available_reports() {
 
 minimize() {
   case "${SECURITY_PROFILE:-}" in
+    anchore-syft-0.24.4-grype-7.4.3-upload-7.0.2-qualification|\
     anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2-qualification)
       minimize_qualification
       ;;
