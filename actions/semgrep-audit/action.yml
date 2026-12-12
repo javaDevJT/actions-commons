@@ -35,7 +35,7 @@ runs:
         SETUP_PYTHON: ${{ inputs.setup-python }}
         SEMGREP_SEND_METRICS: 'off'
         # renovate: datasource=pypi depName=semgrep
-        SEMGREP_VERSION: '1.188.0'
+        SEMGREP_VERSION: '1.189.0'
         PIP_NO_CACHE_DIR: '1'
       run: |
         set -euo pipefail
