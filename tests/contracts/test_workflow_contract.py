@@ -8,6 +8,19 @@ USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)", re.MULTILINE)
 
 
 class WorkflowFileTests(unittest.TestCase):
+    def test_oci_scan_only_can_skip_candidate_upload(self):
+        workflow = (ROOT / ".github/workflows/build-scan-oci.yml").read_text()
+        self.assertRegex(
+            workflow,
+            r"(?m)^      upload_candidate:\n        description: .*\n"
+            r"        required: false\n        default: true\n        type: boolean$",
+        )
+        self.assertIn(
+            "id: upload\n        if: ${{ inputs.upload_candidate && success() && "
+            "steps.record.outcome == 'success' }}",
+            workflow,
+        )
+
     def test_external_action_dependencies_are_immutable(self):
         files = list((ROOT / ".github" / "workflows").glob("*.yml"))
         files.extend((ROOT / "actions").glob("*/action.yml"))
