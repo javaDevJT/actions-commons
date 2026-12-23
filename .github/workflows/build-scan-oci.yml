@@ -50,6 +50,11 @@ on:
         required: false
         default: true
         type: boolean
+      scan_oci_layout:
+        description: Scan an OCI directory directly for images with layers too large for the archive reader.
+        required: false
+        default: false
+        type: boolean
     outputs:
       artifact_id:
         description: Uploaded GitHub Actions artifact ID when upload_candidate is true.
@@ -117,7 +122,7 @@ jobs:
         uses: ./commons/actions/setup-private-buildkit
         with:
           profile: ${{ inputs.buildkit_profile }}
-      - name: Build the exact source as an OCI archive
+      - name: Build the exact source as an OCI image
         id: build
         uses: ./commons/actions/build-image
         timeout-minutes: 60
@@ -127,16 +132,27 @@ jobs:
           target: ${{ inputs.target }}
           platforms: ${{ steps.prepare.outputs.platforms }}
           tags: ${{ steps.prepare.outputs.image }}:${{ steps.prepare.outputs.staging_tag }}
-          outputs: type=oci,dest=${{ steps.prepare.outputs.archive }}
+          outputs: >-
+            ${{ inputs.scan_oci_layout
+              && format('type=oci,tar=false,dest={0}/layout', steps.prepare.outputs.candidate_directory)
+              || format('type=oci,dest={0}', steps.prepare.outputs.archive) }}
           push: false
       - name: Scan every declared OCI platform
         id: scan
         uses: ./commons/actions/scan-image
         with:
-          transport: oci-archive
+          transport: ${{ inputs.scan_oci_layout && 'oci-dir' || 'oci-archive' }}
           platforms: ${{ steps.prepare.outputs.platforms }}
           archive: ${{ steps.prepare.outputs.archive }}
+          layout: ${{ steps.prepare.outputs.candidate_directory }}/layout
           report_directory: ${{ steps.prepare.outputs.candidate_directory }}
+      - name: Package the scanned OCI layout for candidate evidence
+        if: ${{ inputs.scan_oci_layout }}
+        shell: bash
+        env:
+          LAYOUT: ${{ steps.prepare.outputs.candidate_directory }}/layout
+          ARCHIVE: ${{ steps.prepare.outputs.archive }}
+        run: tar -C "$LAYOUT" -cf "$ARCHIVE" -- oci-layout index.json blobs
       - name: Record evidence after the platform scans pass
         id: record
         uses: ./commons/actions/build-candidate

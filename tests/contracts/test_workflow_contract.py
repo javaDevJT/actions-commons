@@ -21,6 +21,23 @@ class WorkflowFileTests(unittest.TestCase):
             workflow,
         )
 
+    def test_oci_layout_scan_keeps_archive_evidence(self):
+        workflow = (ROOT / ".github/workflows/build-scan-oci.yml").read_text()
+        scan = (ROOT / "actions/scan-image/action.yml").read_text()
+        self.assertRegex(
+            workflow,
+            r"(?m)^      scan_oci_layout:\n        description: .*\n"
+            r"        required: false\n        default: false\n        type: boolean$",
+        )
+        self.assertIn("format('type=oci,tar=false,dest={0}/layout'", workflow)
+        self.assertIn("inputs.scan_oci_layout && 'oci-dir' || 'oci-archive'", workflow)
+        self.assertIn('source_ref="oci-dir:$LAYOUT"', scan)
+        self.assertIn("--fail-on high", scan)
+        self.assertLess(
+            workflow.index('tar -C "$LAYOUT"'),
+            workflow.index("- name: Record evidence after the platform scans pass"),
+        )
+
     def test_external_action_dependencies_are_immutable(self):
         files = list((ROOT / ".github" / "workflows").glob("*.yml"))
         files.extend((ROOT / "actions").glob("*/action.yml"))
