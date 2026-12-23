@@ -1,4 +1,9 @@
+import json
+import os
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -37,6 +42,46 @@ class WorkflowFileTests(unittest.TestCase):
             workflow.index('tar -C "$LAYOUT"'),
             workflow.index("- name: Record evidence after the platform scans pass"),
         )
+
+    def test_grype_report_budget_keeps_the_severity_gate(self):
+        action = (ROOT / "actions/scan-image/action.yml").read_text()
+        script = textwrap.dedent(action.split("      run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scanner = root / "grype"
+            scanner.write_text(textwrap.dedent("""\
+                #!/usr/bin/env python3
+                import json
+                import os
+                import sys
+                from pathlib import Path
+
+                assert sys.argv[sys.argv.index('--fail-on') + 1] == 'high'
+                severity = os.environ['SCANNER_SEVERITY']
+                report = {'matches': [{'vulnerability': {'severity': severity}}], 'detail': 'a' * (5 * 1024 * 1024)}
+                Path(sys.argv[sys.argv.index('--file') + 1]).write_text(json.dumps(report))
+                sys.exit(2 if severity == 'High' else 0)
+                """))
+            scanner.chmod(0o755)
+            archive = root / "candidate.tar"
+            archive.touch()
+            for platforms, severity, expected_status in (
+                ("linux/amd64", "Medium", 0),
+                ("linux/amd64", "High", 1),
+                (",".join(f"linux/arch{i}" for i in range(8)), "Medium", 1),
+            ):
+                with self.subTest(platforms=platforms, severity=severity):
+                    result = subprocess.run(["bash", "-c", script], text=True, capture_output=True, env={
+                        **os.environ, "GRYPE_BIN": str(scanner), "REPORT_DIRECTORY": str(root),
+                        "ARCHIVE": str(archive), "TRANSPORT": "oci-archive", "PLATFORMS": platforms,
+                        "SCANNER_SEVERITY": severity, "GITHUB_OUTPUT": str(root / "output"),
+                    })
+                    self.assertEqual(result.returncode, expected_status, result.stderr)
+                    report = json.loads((root / "grype.json").read_text())["reports"]
+                    if platforms == "linux/amd64":
+                        self.assertEqual(report[platforms]["matches"][0]["vulnerability"]["severity"], severity)
+                    else:
+                        self.assertTrue(all(platform_report is None for platform_report in report.values()))
 
     def test_external_action_dependencies_are_immutable(self):
         files = list((ROOT / ".github" / "workflows").glob("*.yml"))

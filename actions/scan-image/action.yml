@@ -71,6 +71,8 @@ runs:
           echo "::error::At least one platform and no more than eight are required."
           exit 1
         fi
+        # The release verifier reads at most 32 MiB. Leave space for the platform envelope.
+        max_platform_report_bytes=$(((32 * 1024 * 1024 - 4096) / ${#platform_list[@]}))
         declare -A seen_platforms=()
         for platform in "${platform_list[@]}"; do
           if [[ ! "$platform" =~ ^linux/[a-z0-9]+(/v[1-9][0-9]*)?$ ]]; then
@@ -142,8 +144,8 @@ runs:
           if [[ ! -s "$raw_report" ]]; then
             echo "::error::Grype did not produce a report for $platform."
             scan_status=1
-          elif (( $(stat -c '%s' "$raw_report") > 4194304 )); then
-            echo "::error::Grype report for $platform exceeded the 4 MiB per-platform limit."
+          elif (( $(stat -c '%s' "$raw_report") > max_platform_report_bytes )); then
+            echo "::error::Grype report for $platform exceeded its $max_platform_report_bytes-byte share of the candidate report budget."
             rm -f -- "$raw_report"
             scan_status=1
           fi
