@@ -2,13 +2,16 @@ name: Scan a candidate image with Grype
 description: Scan each declared OCI platform with the pinned Grype CLI and fail closed on tool errors or High/Critical findings.
 inputs:
   transport:
-    description: Candidate transport, oci-archive or registry.
+    description: Candidate transport, oci-archive, oci-dir, or registry.
     required: true
   platforms:
     description: Ordered comma-separated platform list; every platform is scanned explicitly.
     required: true
   archive:
     description: OCI archive path for oci-archive transport.
+    required: false
+  layout:
+    description: OCI layout directory for oci-dir transport.
     required: false
   image:
     description: Canonical lowercase GHCR image path for registry transport.
@@ -45,6 +48,7 @@ runs:
         TRANSPORT: ${{ inputs.transport }}
         PLATFORMS: ${{ inputs.platforms }}
         ARCHIVE: ${{ inputs.archive }}
+        LAYOUT: ${{ inputs.layout }}
         IMAGE: ${{ inputs.image }}
         DIGEST: ${{ inputs.digest }}
         REGISTRY_USERNAME: ${{ inputs.registry_username }}
@@ -88,6 +92,16 @@ runs:
             fi
             source_ref="oci-archive:$ARCHIVE"
             ;;
+          oci-dir)
+            if [[ ! -d "$LAYOUT" || -L "$LAYOUT" ||
+                  ! -f "$LAYOUT/oci-layout" || -L "$LAYOUT/oci-layout" ||
+                  ! -f "$LAYOUT/index.json" || -L "$LAYOUT/index.json" ||
+                  ! -d "$LAYOUT/blobs" || -L "$LAYOUT/blobs" ]]; then
+              echo "::error::OCI layout is missing or is not a real image directory."
+              exit 1
+            fi
+            source_ref="oci-dir:$LAYOUT"
+            ;;
           registry)
             if [[ ! "$IMAGE" =~ ^ghcr\.io/[a-z0-9-]+/[a-z0-9]+([._-]+[a-z0-9]+)*$ ||
                   ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
@@ -104,7 +118,7 @@ runs:
             export GRYPE_REGISTRY_AUTH_PASSWORD="$REGISTRY_PASSWORD"
             ;;
           *)
-            echo "::error::Unsupported transport. Use oci-archive or registry."
+            echo "::error::Unsupported transport. Use oci-archive, oci-dir, or registry."
             exit 1
             ;;
         esac

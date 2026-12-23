@@ -18,6 +18,8 @@ Compose the source and toolchain checks your project needs, then make candidate 
 
 Set `upload_candidate: false` in `build-scan-oci.yml` when no downstream job needs to download the verified archive. The build, all platform scans, evidence outputs, and bounded failure diagnostics still run. The artifact ID and digest outputs are empty in this mode.
 
+Set `scan_oci_layout: true` for images with layers too large for Grype's OCI archive reader. The workflow scans the BuildKit OCI directory for every declared platform with the same severity gate, then packages that layout for archive-based evidence and optional artifact upload.
+
 Use `scan-source.yml` for a Gitleaks gate and `audit-semgrep.yml` for a read-only Semgrep audit, including Dependabot runs. Set `fail_on_findings` when Semgrep findings must block candidate production. Call `publish-semgrep-sarif.yml` from an authorized job with `security-events: write` to submit an audit to GitHub Code Scanning. It accepts same-repository pull requests to the default branch and trusted default-branch events. Both paths remove their local scanner and report files after use.
 
 Call `actions/gitleaks` with `findings_gate: step` inside an existing required secrets check. Choose the policy profile that matches the caller's history, event range and trusted exclusions. The Bandit and govulncheck actions run the caller's pinned version using its existing language runtime.
