@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "actions" / "verify-candidate"))
 from verified_image import (  # noqa: E402
-    ContractError, Run, checked_subject, main, promote, require_release_event, validate_release,
+    ContractError, Registry, Run, checked_subject, main, promote, require_release_event, validate_release,
 )
 
 
@@ -195,6 +195,16 @@ class VerificationTests(unittest.TestCase):
             checked_subject(registry, "docker://ghcr.io/owner/backend@" + expected,
                             ("linux/amd64",), expected)
         self.assertEqual(registry.writes, [])
+    def test_registry_copy_retries_with_digest_preservation(self):
+        authfile = self.root / "auth.json"
+        source = "docker://ghcr.io/owner/backend@sha256:" + "f" * 64
+        destination = "docker://ghcr.io/owner/backend:main"
+        with patch.object(Registry, "run") as run:
+            Registry(authfile).copy(source, destination)
+        run.assert_called_once_with(
+            "copy", "--authfile", str(authfile), "--all", "--preserve-digests",
+            "--retry-times", "3", source, destination,
+        )
 
     def test_branch_drift_after_staging_stops_every_alias(self):
         candidates = self.verify()
