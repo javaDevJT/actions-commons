@@ -258,7 +258,7 @@ class Registry:
 
     def copy(self, source, destination):
         self.run("copy", "--authfile", self.authfile, "--all", "--preserve-digests",
-                 source, destination)
+                 "--retry-times", "3", source, destination)
 
 
 def checked_subject(registry, reference, platforms, digest=None):
