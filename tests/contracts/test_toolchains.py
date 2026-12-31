@@ -99,7 +99,7 @@ class ToolchainContracts(unittest.TestCase):
         self.assertIn("hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa", hacs)
         self.assertIn("ghcr.io/hacs/action:main", hacs)
         self.assertIn("digest-pinned HACS adapters should retain those until runtime parity is proven", hacs)
-        self.assertIn("home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235", hassfest)
+        self.assertIn("home-assistant/actions/hassfest@edeabbe599813c3fe3fedaca2291cb63968e4311", hassfest)
         self.assertIn("untagged ghcr.io/home-assistant/hassfest image", hassfest)
         self.assertIn("digest-pinned Hassfest adapters should retain those until runtime parity is proven", hassfest)
 
